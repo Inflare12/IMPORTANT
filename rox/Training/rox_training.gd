@@ -137,7 +137,15 @@ func _observation() -> Array:
 	return result
 
 func _rox_state() -> Dictionary:
-	return {"steps": episode_steps, "distance": _active_distance(), "active_arm": active_arm, "terminated": terminated}
+	return {
+		"steps": episode_steps,
+		"distance": _active_distance(),
+		"active_arm": active_arm,
+		"terminated": terminated,
+		"base_position": [chassis.position.x, chassis.position.y, chassis.position.z],
+		"base_yaw": chassis.rotation.y,
+		"joint_angles": get_joint_angles()
+	}
 
 func _rox_metrics() -> Dictionary:
 	return {"episode_steps": float(episode_steps), "distance_m": _active_distance(), "episode_reward": episode_reward}
