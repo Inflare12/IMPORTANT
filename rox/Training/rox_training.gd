@@ -25,9 +25,9 @@ func _build_training_world() -> void:
 
 	var camera := Camera3D.new()
 	camera.position = Vector3(2.8, 2.5, 4.8)
+	add_child(camera)
 	camera.look_at(Vector3(0.0, 1.0, 0.0))
 	camera.current = true
-	add_child(camera)
 
 	var floor := MeshInstance3D.new()
 	var floor_mesh := BoxMesh.new()
