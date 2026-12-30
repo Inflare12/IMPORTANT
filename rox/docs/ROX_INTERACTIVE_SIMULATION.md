@@ -24,7 +24,7 @@ device. For spoken replies, use `--tts`.
 ## Start the interactive world
 
 ```powershell
-python .\rox\scripts\rox_interactive.py --godot "E:\Desktop\Desktop\Godot.exe" --tts --voice --vosk-model "C:\path\to\vosk-model"
+python .\rox\scripts\rox_interactive.py --godot "E:\Desktop\Desktop\Godot.exe" --tts --voice --vosk-model "C:\path\to\vosk-model" --vision-model "C:\path\to\yolo-weights.pt"
 ```
 
 Text-only mode:
@@ -42,6 +42,7 @@ workers holding ports 5127/5128 do not block it.
 - `move forward`, `move backward`, `move left`, `move right`
 - `turn left`, `turn right`
 - `stop`
+- `what do you see` — capture the virtual viewport and run YOLO, when `--vision-model` is supplied.
 - `reach target` — run the saved PPO policy, if
   `.rox/models/rox_reach_ppo.zip` exists.
 - `help`
@@ -53,8 +54,6 @@ Type `v` to record a short voice command when voice mode is enabled. Type
 
 This is a working interactive control shell for the current Godot training
 scene, not a complete household/service robot. The current scene exposes
-simulator state and a reach target. It does not yet expose camera frames to the
-agent, perform reliable object recognition, navigate around obstacles, grasp
-objects, or deliver payloads. Those capabilities need corresponding scene
+simulator state and a reach target. The bridge can expose a rendered viewport frame, and optional YOLO weights can detect objects in that image. Detection quality depends on the supplied model and scene rendering. ROX still cannot navigate around obstacles, grasp objects, or deliver payloads. Those capabilities need corresponding scene
 physics, sensor data, and tested task controllers before ROX can claim to
 complete those tasks. PPO currently trains only the reach-target policy.
