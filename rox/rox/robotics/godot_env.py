@@ -43,8 +43,8 @@ class GodotReachEnv(gym.Env):
         self.dataset_root = Path(dataset_root).expanduser().resolve() if dataset_root is not None else None
         self._recorder = None
         self._last_observation: np.ndarray | None = None
-        self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
-        self.observation_space = spaces.Box(low=-1.0, high=1.0, shape=(5,), dtype=np.float32)
+        self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(14,), dtype=np.float32)
+        self.observation_space = spaces.Box(low=-1.0, high=1.0, shape=(26,), dtype=np.float32)
         self._workspace: tempfile.TemporaryDirectory[str] | None = None
         self._process: subprocess.Popen[str] | None = None
         self._request_id = 0
@@ -107,7 +107,7 @@ class GodotReachEnv(gym.Env):
     @staticmethod
     def _observation(payload: dict[str, Any]) -> np.ndarray:
         values = payload.get("observation")
-        if not isinstance(values, list) or len(values) != 5:
+        if not isinstance(values, list) or len(values) != 26:
             raise ValueError("Godot returned an invalid reach-task observation.")
         observation = np.asarray(values, dtype=np.float32)
         if not np.all(np.isfinite(observation)):
@@ -129,17 +129,17 @@ class GodotReachEnv(gym.Env):
                 task="reach randomized target",
                 robot_id="rox-godot-training",
                 scene="Training/rox_training.tscn",
-                features={"observation": 5, "action": 2, "action_type": "continuous"},
+                features={"observation": 26, "action": 14, "action_type": "continuous", "arms": 3},
             )
         return observation, {"distance_m": float(payload.get("distance", 0.0))}
 
     def step(self, action: np.ndarray):
         values = np.asarray(action, dtype=np.float32)
-        if values.shape != (2,) or not np.all(np.isfinite(values)):
-            raise ValueError("ROX reach action must contain two finite values.")
+        if values.shape != (14,) or not np.all(np.isfinite(values)):
+            raise ValueError("ROX action must contain 14 finite joint values.")
         values = np.clip(values, -1.0, 1.0)
         previous_observation = self._last_observation.copy() if self._last_observation is not None else None
-        self._request("robot.command", {"params": {"shoulder": float(values[0]), "elbow": float(values[1])}})
+        self._request("robot.command", {"params": {"actions": values.tolist()}})
         payload = self._request("step")
         observation = self._observation(payload)
         reward = float(payload.get("reward", 0.0))
