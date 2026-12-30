@@ -10,6 +10,8 @@ import argparse
 import io
 import json
 import re
+import shutil
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -29,6 +31,7 @@ class ROXInteractive:
         self.ollama_model = ollama_model
         self.observation, _ = env.reset()
         self.speaker = None
+        self._ollama_start_attempted = False
 
     def say(self, message: str) -> None:
         print(f"ROX: {message}")
@@ -66,6 +69,21 @@ class ROXInteractive:
                 result = json.loads(response.read().decode("utf-8"))
             return str(result.get("message", {}).get("content", "")).strip() or None
         except (OSError, urllib.error.URLError, TimeoutError, ValueError):
+            if not self._ollama_start_attempted and shutil.which("ollama"):
+                self._ollama_start_attempted = True
+                try:
+                    subprocess.Popen(
+                        ["ollama", "serve"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
+                    time.sleep(2.0)
+                    with urllib.request.urlopen(request, timeout=20) as response:
+                        result = json.loads(response.read().decode("utf-8"))
+                    return str(result.get("message", {}).get("content", "")).strip() or None
+                except (OSError, urllib.error.URLError, TimeoutError, ValueError):
+                    return None
             return None
 
     def advance(self, action: np.ndarray, seconds: float = 0.5) -> dict:
