@@ -1,0 +1,33 @@
+﻿# Credentials and secrets
+*password*
+*secret*
+*credential*
+*token*
+*key*.txt
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.key
+id_rsa*
+
+# Generated files
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
+
+# Personal data
+AI/data/faces.pkl
+AI/data/memory.json
+
+# Archives containing unreviewed data
+*.zip
+
+# Personal and biometric data
+gg/embeddings.pkl
+AI/data/faces.pkl
+AI/data/memory.json

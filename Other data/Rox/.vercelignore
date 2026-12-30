@@ -1,0 +1,12 @@
+# Keep large desktop binaries out of Vercel deployment bundles.
+website/downloads/*.exe
+website/downloads/*.msi
+website/downloads/*.zip
+
+# Python/build artifacts that are never needed by the static website.
+build/
+dist/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/

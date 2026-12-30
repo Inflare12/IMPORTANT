@@ -1,0 +1,31 @@
+[gd_scene format=3 uid="uid://drexww4b66art"]
+
+[ext_resource type="PackedScene" uid="uid://cgb8u7c75bumo" path="res://Robot/rox.tscn" id="1_4qo3d"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_ktbwt"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_fm26f"]
+
+[node name="World" type="Node3D" unique_id=2028656149]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1340539780]
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=1287110704]
+transform = Transform3D(0.94339067, -0.022571132, -0.33091486, 0.3316837, 0.06419789, 0.94120383, 0, -0.9976819, 0.06805017, -71.58427, 117.682785, 6.9421997)
+
+[node name="StaticBody3D" type="StaticBody3D" parent="." unique_id=2006314221]
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="StaticBody3D" unique_id=49449064]
+transform = Transform3D(50, 0, 0, 0, 1, 0, 0, 0, 50, 0, 0, 0)
+mesh = SubResource("BoxMesh_ktbwt")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="StaticBody3D" unique_id=2139451045]
+transform = Transform3D(50, 0, 0, 0, 1, 0, 0, 0, 50, 0, 0, 0)
+shape = SubResource("BoxShape3D_fm26f")
+
+[node name="Camera3D" type="Camera3D" parent="." unique_id=1357561253]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.3701525, 10.091222)
+current = true
+
+[node name="ROX" parent="." unique_id=2098252463 instance=ExtResource("1_4qo3d")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.3160896, 0.59999907, -0.31129456)

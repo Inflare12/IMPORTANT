@@ -1,0 +1,51 @@
+services:
+  - type: web
+    name: rox-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /v1/health
+    autoDeploy: true
+    disk:
+      name: rox-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: ROX_ENV
+        value: production
+      - key: ROX_SERVER_DB
+        value: /data/server.db
+      - key: ROX_SERVER_HOST
+        value: 0.0.0.0
+      - key: ROX_ALLOWED_ORIGIN
+        sync: false
+      - key: ROX_PUBLIC_URL
+        sync: false
+      - key: ROX_REQUIRE_EMAIL_VERIFICATION
+        value: "true"
+      - key: ROX_SMTP_HOST
+        sync: false
+      - key: ROX_SMTP_PORT
+        value: "587"
+      - key: ROX_SMTP_USERNAME
+        sync: false
+      - key: ROX_SMTP_PASSWORD
+        sync: false
+      - key: ROX_EMAIL_FROM
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_PRICE_PRO
+        sync: false
+      - key: STRIPE_PRICE_TEAM
+        sync: false
+      - key: STRIPE_PRICE_ENTERPRISE
+        sync: false
+      - key: ROX_CHECKOUT_SUCCESS_URL
+        sync: false
+      - key: ROX_CHECKOUT_CANCEL_URL
+        sync: false
+      - key: ROX_BILLING_RETURN_URL
+        sync: false

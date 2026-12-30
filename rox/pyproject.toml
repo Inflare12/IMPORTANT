@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rox"
+version = "2.1.1"
+description = "ROX - simulator-agnostic AI Robotics Engineer"
+requires-python = ">=3.10"
+dependencies = [
+  "PySide6>=6.8,<7",
+  "keyring>=25,<26",
+  "stripe>=11,<12",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8,<9"
+]
+server = [
+  "stripe>=11,<12",
+]
+
+[project.scripts]
+rox = "rox.app:main"
+rox-server = "rox.server.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["rox*"]
+
+[tool.setuptools.package-data]
+rox = ["resources/godot/*.gd"]
