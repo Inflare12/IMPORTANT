@@ -13,3 +13,8 @@ build/
 *.egg-info/
 .vscode/
 .idea/
+
+# ROX training artifacts and Godot editor cache
+.rox/
+.godot/
+Training/.godot/
