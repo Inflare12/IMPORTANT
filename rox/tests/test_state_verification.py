@@ -55,3 +55,15 @@ def test_rejects_multi_axis_and_invalid_action_shapes():
     multi[1] = 1.0
     assert not motion_confirmed(before, after, multi)
     assert not motion_confirmed(before, after, [1.0, 0.0])
+
+
+def test_rejects_non_finite_or_non_numeric_actions():
+    before = state()
+    after = state()
+    after["base_position"][0] = 1.0
+    non_finite = action(0)
+    non_finite[1] = float("nan")
+    non_numeric = action(0)
+    non_numeric[1] = "not-a-number"
+    assert not motion_confirmed(before, after, non_finite)
+    assert not motion_confirmed(before, after, non_numeric)
