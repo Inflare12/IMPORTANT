@@ -34,3 +34,10 @@ ROX must not claim a task succeeded unless the simulator reports success.
 ### Camera-grounded object questions
 
 With a compatible YOLO weights file supplied through `--vision-model`, ROX can answer `what objects can you see`, `list visible objects`, `is there a bottle`, `do you see a cup`, and `find a chair` from a newly captured virtual-camera frame. Reports include only detections meeting the confidence threshold. A negative result means the detector did not identify that label in that frame; it does not prove the object is absent. These queries do not enable object navigation, grasping, pickup, or delivery. Object lookup can also report a coarse image region (left/center/right and top/middle/bottom) from the detector's pixel coordinates. This is only 2D camera-relative information; it is not depth, metric distance, or a world position, and must not be used to drive navigation.
+
+
+### Calibrated 3D estimate contract
+
+The perception module now exposes a pinhole-camera projection contract. It converts a detected pixel center into camera-relative metres only when a positive measured depth, valid focal lengths/principal point, and an identified depth source are all supplied. Missing depth or calibration returns no estimate; invalid measurements raise an error. Coordinates are +X right, +Y down, +Z forward in the camera frame. This is not a world coordinate or a robot-base pose.
+
+The current YOLO adapter supplies 2D boxes only. It does not produce depth, and the Godot capture bridge currently returns an RGB image rather than a calibrated depth map. Therefore the new 3D contract is not yet connected to live ROX perception, and no 3D object position or motion authorization is claimed. A real depth source and camera calibration still need to be integrated and validated.
