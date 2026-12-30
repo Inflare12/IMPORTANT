@@ -3,12 +3,13 @@ from __future__ import annotations
 """Interactive text/voice console for the ROX Godot training world.
 
 This is a simulation-only interface. It can inspect the training scene, issue
-simple base commands, and run a saved PPO reach policy. It does not claim
-object grasping, delivery, or camera-based recognition.
+simple base commands, run a saved PPO reach policy, and optionally detect
+objects in a captured virtual-camera frame. It does not claim grasping or delivery.
 """
 import argparse
 import io
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -88,7 +89,7 @@ class ROXInteractive:
             self.say(
                 "I can report my simulator state, move the base briefly, turn, stop, "
                 "and attempt the trained reach-target task if a PPO model is loaded. "
-                "Grasping, delivery, and live camera understanding are not implemented yet."
+                "Grasping and delivery are not implemented; camera detection needs --vision-model."
             )
             return
         if command in {"status", "where are you", "what are you doing", "report"}:
@@ -139,25 +140,21 @@ class ROXInteractive:
             "turn left": (0.0, 0.0, -1.0),
             "turn right": (0.0, 0.0, 1.0),
         }
-        if command in directions or command.startswith("move forward ") or command.startswith("move backward "):
-            duration = 0.5
-            for suffix in (" seconds", " second", "s"):
-                if command.endswith(suffix):
-                    raw = command.rsplit(" ", 1)[-1].removesuffix(suffix)
-                    try:
-                        duration = float(raw)
-                        command = command[: -len(suffix)].rsplit(" ", 1)[0]
-                    except ValueError:
-                        pass
-                    break
-            if command not in directions:
-                self.say("Please use a simple command such as 'move forward' or 'turn left'.")
-                return
+        duration_match = re.fullmatch(
+            r"(move forward|go forward|move backward|go backward|move left|move right|turn left|turn right)\\s+(\\d+(?:\\.\\d+)?)\\s*(?:s|seconds?)",
+            command,
+        )
+        duration = 0.5
+        if duration_match:
+            command = duration_match.group(1)
+            duration = min(5.0, max(0.05, float(duration_match.group(2))))
+        if command in directions:
             forward, lateral, yaw = directions[command]
             action = np.zeros(18, dtype=np.float32)
             action[:3] = (forward, lateral, yaw)
-            result = self.advance(action, duration)
-            self.say(f"Command applied in simulation. Base position: {state.get('state', {}).get('base_position', 'unavailable')}.")
+            self.advance(action, duration)
+            latest = self.state().get("state", {})
+            self.say(f"Command applied in simulation. Base position: {latest.get('base_position', 'unavailable')}.")
             return
 
         if any(word in command for word in ("pick up", "grab", "deliver", "carry", "find", "look for")):
