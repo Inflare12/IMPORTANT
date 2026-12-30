@@ -49,7 +49,7 @@ func _dispatch(method: String, params: Dictionary) -> Dictionary:
 		"observe": return {"scene": root.name, "state": _hook(root, "_rox_state"), "metrics": _hook(root, "_rox_metrics")}
 		"state": return _hook(root, "_rox_state")
 		"metrics": return _hook(root, "_rox_metrics")
-		"reset": return _hook(root, "_rox_reset")
+		"reset": return _call_hook(root, "_rox_reset", [params])
 		"step": return _hook(root, "_rox_step")
 		"robot.command": return _call_hook(root, "_rox_command", [params.get("params", params)])
 		_: return {"error": "Unsupported bridge method: " + method}
