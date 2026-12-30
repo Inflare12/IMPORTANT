@@ -86,7 +86,7 @@ def test_bridge_rejects_wrong_protocol():
         conn, _ = listener.accept()
         with conn:
             conn.recv(65536)
-            conn.sendall((json.dumps({"version": 1, "ok": True, "payload": {}}) + "\\n").encode())
+            conn.sendall((json.dumps({"version": 1, "ok": True, "payload": {}}) + "\n").encode())
         listener.close()
 
     worker = threading.Thread(target=serve, daemon=True)
