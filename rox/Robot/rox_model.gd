@@ -152,7 +152,10 @@ func set_joint_angles(values: Array) -> void:
 	_apply_joint_angles()
 
 func get_joint_angles() -> Array:
-	return joint_angles.to_list()
+	var values: Array = []
+	for angle in joint_angles:
+		values.append(angle)
+	return values
 
 func _apply_joint_angles() -> void:
 	turret.rotation.y = joint_angles[0]
