@@ -238,7 +238,7 @@ def main() -> None:
         Path(__file__).resolve().parents[1] / "Training",
         godot_binary=args.godot,
         port=port,
-        render_mode="human" if vision is not None else None,
+        render_mode="human",
     )
     agent = ROXInteractive(env, model=model, vision=vision, ollama_url=args.ollama_url, ollama_model=args.ollama_model)
     if args.tts:
