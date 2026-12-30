@@ -38,7 +38,8 @@ class RobotRuntime:
 
     def command(self, token: str, command: RobotCommand) -> dict[str, Any]:
         if not self.leases.valid(token):
-            self.controller.stop()
+            if self.controller.safety.state.value == "armed":
+                self.controller.stop()
             raise PermissionError("No active control lease; command rejected and robot stopped.")
         return self.controller.send(command)
 
@@ -58,7 +59,7 @@ class RobotRuntime:
         return "ok"
 
     def emergency_stop(self, reason: str = "Emergency stop requested.") -> None:
-        self.leases = ControlLeaseManager()
+        self.leases.clear()
         self.controller.emergency_stop(reason)
 
     def observe(self, *, freshness: dict[str, float] | None = None) -> dict[str, Any]:
