@@ -7,6 +7,7 @@ simple base commands, and run a saved PPO reach policy. It does not claim
 object grasping, delivery, or camera-based recognition.
 """
 import argparse
+import io
 import json
 import time
 import urllib.error
@@ -19,9 +20,10 @@ from rox.robotics.godot_env import GodotReachEnv
 
 
 class ROXInteractive:
-    def __init__(self, env: GodotReachEnv, *, model=None, ollama_url: str, ollama_model: str):
+    def __init__(self, env: GodotReachEnv, *, model=None, vision=None, ollama_url: str, ollama_model: str):
         self.env = env
         self.model = model
+        self.vision = vision
         self.ollama_url = ollama_url.rstrip("/")
         self.ollama_model = ollama_model
         self.observation, _ = env.reset()
@@ -91,6 +93,19 @@ class ROXInteractive:
             return
         if command in {"status", "where are you", "what are you doing", "report"}:
             self.say(json.dumps(state, ensure_ascii=False))
+            return
+        if command in {"what do you see", "look around", "describe the scene"}:
+            if self.vision is None:
+                self.say("My virtual camera is present, but object detection is not configured. Start me with --vision-model and a compatible YOLO weights file.")
+                return
+            try:
+                from PIL import Image
+                frame = np.asarray(Image.open(io.BytesIO(self.env.capture_frame())).convert("RGB"))
+                detected = self.vision.detect(frame)
+                labels = [f"{item.label} ({item.confidence:.0%})" for item in detected.objects]
+                self.say("I can detect: " + (", ".join(labels) if labels else "no objects above the confidence threshold."))
+            except Exception as exc:
+                self.say(f"Camera perception failed: {exc}")
             return
         if command in {"stop", "halt", "freeze"}:
             self.advance(np.zeros(18, dtype=np.float32), 0.1)
@@ -180,6 +195,7 @@ def main() -> None:
     parser.add_argument("--godot", required=True, help="Full path to Godot 4.6 executable.")
     parser.add_argument("--port", type=int, default=0, help="Bridge port; 0 selects a free port.")
     parser.add_argument("--model", type=Path, default=Path(".rox/models/rox_reach_ppo.zip"))
+    parser.add_argument("--vision-model", type=Path, default=None, help="YOLO weights file for virtual-camera object detection.")
     parser.add_argument("--no-ppo", action="store_true", help="Do not load a trained reach policy.")
     parser.add_argument("--tts", action="store_true", help="Enable local spoken replies (pyttsx3).")
     parser.add_argument("--voice", action="store_true", help="Enable Vosk microphone input.")
@@ -199,8 +215,17 @@ def main() -> None:
     if not args.no_ppo and args.model.is_file():
         from stable_baselines3 import PPO
         model = PPO.load(str(args.model))
-    env = GodotReachEnv(Path(__file__).resolve().parents[1] / "Training", godot_binary=args.godot, port=port)
-    agent = ROXInteractive(env, model=model, ollama_url=args.ollama_url, ollama_model=args.ollama_model)
+    vision = None
+    if args.vision_model is not None:
+        from rox.robotics.multimodal_backends import UltralyticsVisionBackend
+        vision = UltralyticsVisionBackend(args.vision_model)
+    env = GodotReachEnv(
+        Path(__file__).resolve().parents[1] / "Training",
+        godot_binary=args.godot,
+        port=port,
+        render_mode="human" if vision is not None else None,
+    )
+    agent = ROXInteractive(env, model=model, vision=vision, ollama_url=args.ollama_url, ollama_model=args.ollama_model)
     if args.tts:
         from rox.robotics.multimodal_backends import Pyttsx3SpeechOutputBackend
         agent.speaker = Pyttsx3SpeechOutputBackend()
