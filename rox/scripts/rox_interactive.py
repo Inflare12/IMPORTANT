@@ -9,7 +9,6 @@ objects in a captured virtual-camera frame. It does not claim grasping or delive
 import argparse
 import io
 import json
-import re
 import shutil
 import subprocess
 import time
@@ -106,8 +105,8 @@ class ROXInteractive:
             raise EOFError
         if command in {"help", "what can you do"}:
             self.say(
-                "I can report my simulator state, move the base briefly, turn, stop, "
-                "and attempt the trained reach-target task if a PPO model is loaded. "
+                "I can report my simulator state, move the base, rotate the turret, "
+                "move the three arms, run short command sequences, and attempt the trained reach task. "
                 "Grasping and delivery are not implemented; camera detection needs --vision-model."
             )
             return
@@ -151,15 +150,24 @@ class ROXInteractive:
 
         task = parse_task(command)
         if task is not None:
-            completed = []
-            for step in task.steps:
-                self.advance(np.asarray(step.action, dtype=np.float32), step.seconds)
-                completed.append(step.phrase)
+            executed = []
+            try:
+                for step in task.steps:
+                    self.advance(np.asarray(step.action, dtype=np.float32), step.seconds)
+                    executed.append(step.phrase)
+            except Exception as exc:
+                try:
+                    self.advance(np.zeros(18, dtype=np.float32), 0.1)
+                except Exception:
+                    pass
+                self.say(f"Motion sequence stopped after {len(executed)} step(s): {exc}")
+                return
             latest = self.state().get("state", {})
             position = latest.get("base_position", "unavailable")
             self.say(
-                "Completed " + "; then ".join(completed)
-                + ". Current base position: " + str(position) + "."
+                "Issued motion commands: " + "; then ".join(executed)
+                + ". Current base position: " + str(position)
+                + ". This confirms command execution, not object-task success."
             )
             return
 
