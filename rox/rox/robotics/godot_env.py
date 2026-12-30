@@ -28,6 +28,7 @@ class GodotReachEnv(gym.Env):
         port: int = 5127,
         startup_timeout_s: float = 20.0,
         render_mode: str | None = None,
+        dataset_root: Path | None = None,
     ) -> None:
         super().__init__()
         self.source_project = Path(project_path).expanduser().resolve()
@@ -39,6 +40,8 @@ class GodotReachEnv(gym.Env):
             raise ValueError("Bridge port must be between 1024 and 65535.")
         self.startup_timeout_s = startup_timeout_s
         self.render_mode = render_mode
+        self.dataset_root = Path(dataset_root).expanduser().resolve() if dataset_root is not None else None
+        self._recorder = None
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
         self.observation_space = spaces.Box(low=-1.0, high=1.0, shape=(5,), dtype=np.float32)
         self._workspace: tempfile.TemporaryDirectory[str] | None = None
@@ -112,8 +115,21 @@ class GodotReachEnv(gym.Env):
 
     def reset(self, *, seed: int | None = None, options: dict[str, Any] | None = None):
         super().reset(seed=seed)
+        if self._recorder is not None and self._recorder.episode_id is not None:
+            self._recorder.finish(outcome="aborted")
         payload = self._request("reset", options or {})
-        return self._observation(payload), {"distance_m": float(payload.get("distance", 0.0))}
+        observation = self._observation(payload)
+        if self.dataset_root is not None:
+            from rox.robotics.episodes import EpisodeRecorder
+            if self._recorder is None:
+                self._recorder = EpisodeRecorder(self.dataset_root)
+            self._recorder.start(
+                task="reach randomized target",
+                robot_id="rox-godot-training",
+                scene="Training/rox_training.tscn",
+                features={"observation": 5, "action": 2, "action_type": "continuous"},
+            )
+        return observation, {"distance_m": float(payload.get("distance", 0.0))}
 
     def step(self, action: np.ndarray):
         values = np.asarray(action, dtype=np.float32)
@@ -131,12 +147,22 @@ class GodotReachEnv(gym.Env):
             "steps": int(payload.get("steps", 0)),
             "episode_reward": float(payload.get("episode_reward", 0.0)),
         }
+        if self._recorder is not None and self._recorder.episode_id is not None:
+            self._recorder.record(
+                observation={"vector": observation.tolist()},
+                action={"joint_velocity": values.tolist()},
+                success=terminated,
+            )
+            if terminated or truncated:
+                self._recorder.finish(outcome="success" if terminated else "unknown")
         return observation, reward, terminated, truncated, info
 
     def render(self):
         return None
 
     def close(self) -> None:
+        if self._recorder is not None and self._recorder.episode_id is not None:
+            self._recorder.finish(outcome="aborted")
         process, self._process = self._process, None
         if process is not None and process.poll() is None:
             process.terminate()
