@@ -47,3 +47,16 @@ Useful upstream references:
 - [Sourccey LeRobot plugin](https://github.com/vulcan-forge/lerobot-robot-sourccey)
 - [LeRobot](https://github.com/huggingface/lerobot)
 - [Sourccey MuJoCo simulation](https://github.com/vulcan-forge/sourccey-simulation-mujoco)
+
+## Sensor contracts added to ROX
+
+The generic sensor boundary includes validated 2D LiDAR scans, IMU samples,
+battery samples, and camera-frame status. These types intentionally contain no
+device paths, GPIO assignments, motor identifiers, or model-specific
+calibration. Concrete simulator or hardware adapters must publish samples to
+`TelemetryRegistry`; stale or missing samples remain unhealthy.
+
+The LiDAR helper can report the nearest valid return and a configurable
+obstacle-threshold event. It is a measurement primitive, not a complete SLAM
+or collision-avoidance system. Do not treat a single scan as a safety-rated
+obstacle detector.
