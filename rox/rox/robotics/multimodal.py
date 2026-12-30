@@ -6,6 +6,7 @@ that a text command or detector is trained merely because an adapter is present.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 from typing import Any, Protocol
 
 
@@ -15,6 +16,7 @@ class DetectedObject:
     confidence: float
     center_xy: tuple[float, float] | None = None
     distance_m: float | None = None
+    bbox_xyxy: tuple[float, float, float, float] | None = None
 
     def __post_init__(self) -> None:
         if not self.label.strip():
@@ -23,6 +25,12 @@ class DetectedObject:
             raise ValueError("Detection confidence must be between 0 and 1.")
         if self.distance_m is not None and self.distance_m < 0:
             raise ValueError("Object distance cannot be negative.")
+        if self.bbox_xyxy is not None:
+            if len(self.bbox_xyxy) != 4 or not all(math.isfinite(v) for v in self.bbox_xyxy):
+                raise ValueError("Bounding box must contain four finite coordinates.")
+            x1, y1, x2, y2 = self.bbox_xyxy
+            if x2 < x1 or y2 < y1:
+                raise ValueError("Bounding box coordinates must be ordered.")
 
 
 @dataclass(frozen=True)
@@ -31,6 +39,7 @@ class PerceptionFrame:
     source: str
     objects: tuple[DetectedObject, ...] = ()
     health: str = "ok"
+    image_size: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -127,6 +136,21 @@ class TaskCoordinator:
         ]
         return max(candidates, key=lambda item: item.confidence, default=None)
 
+def _image_region(item: DetectedObject, image_size: tuple[int, int] | None) -> str | None:
+    """Return a coarse image region, not a physical/world coordinate."""
+    if item.center_xy is None or image_size is None:
+        return None
+    width, height = image_size
+    if width <= 0 or height <= 0:
+        return None
+    x, y = item.center_xy
+    horizontal = "left" if x < width / 3 else "right" if x >= 2 * width / 3 else "center"
+    vertical = "top" if y < height / 3 else "bottom" if y >= 2 * height / 3 else "middle"
+    if horizontal == "center" and vertical == "middle":
+        return "center"
+    return f"{vertical}-{horizontal}" if vertical != "middle" else horizontal
+
+
 def describe_perception(
     frame: PerceptionFrame,
     *,
@@ -150,7 +174,9 @@ def describe_perception(
         if not matches:
             return f"I cannot detect a {target} in the current camera frame."
         best = max(matches, key=lambda item: item.confidence)
-        return f"I detect a {best.label} with {best.confidence:.0%} confidence in the current camera frame."
+        position = _image_region(best, frame.image_size)
+        suffix = f", in the {position} of the image" if position else ""
+        return f"I detect a {best.label} with {best.confidence:.0%} confidence{suffix} in the current camera frame."
     if not objects:
         return "I detect no objects above the confidence threshold in the current camera frame."
     counts: dict[str, tuple[int, float]] = {}
