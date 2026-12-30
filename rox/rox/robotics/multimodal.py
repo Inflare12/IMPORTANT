@@ -78,6 +78,11 @@ class CommandRouter:
         normalized = " ".join(text.lower().strip().split())
         if not normalized:
             raise ValueError("Command text cannot be empty.")
+        # Remove common polite/request prefixes before matching the task verb.
+        for prefix in ("please ", "can you ", "could you ", "would you "):
+            if normalized.startswith(prefix):
+                normalized = normalized[len(prefix):].strip()
+                break
         for task, phrases in self._verbs.items():
             for phrase in phrases:
                 if normalized == phrase or normalized.startswith(phrase + " "):
