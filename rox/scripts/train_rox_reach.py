@@ -1,14 +1,35 @@
 from __future__ import annotations
 
 import argparse
+import time
 from pathlib import Path
 
 from stable_baselines3 import PPO
-from stable_baselines3.common.callbacks import CheckpointCallback
+from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 
 from rox.robotics.godot_env import GodotReachEnv
+
+
+
+class WallClockLimitCallback(BaseCallback):
+    """Stop training cleanly after a wall-clock budget."""
+
+    def __init__(self, hours: float) -> None:
+        super().__init__(verbose=1)
+        self.duration_s = hours * 3600.0
+        self.started_at = 0.0
+
+    def _on_training_start(self) -> None:
+        self.started_at = time.monotonic()
+
+    def _on_step(self) -> bool:
+        elapsed = time.monotonic() - self.started_at
+        if elapsed >= self.duration_s:
+            print(f"Wall-clock training budget reached ({elapsed:.1f}s). Saving final model.")
+            return False
+        return True
 
 
 def make_environment(project: Path, godot: str, port: int):
@@ -20,7 +41,8 @@ def make_environment(project: Path, godot: str, port: int):
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train ROX's Godot reach-task policy with PPO.")
     parser.add_argument("--godot", default="godot", help="Godot 4.6 executable path.")
-    parser.add_argument("--steps", type=int, default=200_000)
+    parser.add_argument("--steps", type=int, default=200_000, help="Maximum steps; with --hours, also acts as a safety ceiling.")
+    parser.add_argument("--hours", type=float, default=None, help="Stop cleanly after this wall-clock duration.")
     parser.add_argument("--envs", type=int, default=2, help="Parallel independent Godot training instances.")
     parser.add_argument("--port", type=int, default=5127, help="First localhost bridge port.")
     parser.add_argument("--output", type=Path, default=Path(".rox/models/rox_reach_ppo"))
@@ -28,6 +50,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.steps <= 0 or args.envs <= 0:
         parser.error("--steps and --envs must be positive.")
+    if args.hours is not None and args.hours <= 0:
+        parser.error("--hours must be positive.")
     if args.port < 1024 or args.port + args.envs - 1 > 65535:
         parser.error("The requested bridge port range is invalid.")
 
@@ -54,7 +78,10 @@ def main() -> None:
         tensorboard_log=str(args.output.parent / "tensorboard"),
     )
     try:
-        model.learn(total_timesteps=args.steps, callback=checkpoint, progress_bar=False)
+        callbacks = [checkpoint]
+        if args.hours is not None:
+            callbacks.append(WallClockLimitCallback(args.hours))
+        model.learn(total_timesteps=args.steps, callback=callbacks, progress_bar=False)
         model.save(str(args.output))
     finally:
         env.close()
