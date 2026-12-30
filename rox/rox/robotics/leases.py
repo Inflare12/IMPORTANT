@@ -4,8 +4,10 @@ from dataclasses import dataclass
 from math import isfinite
 from threading import RLock
 from time import monotonic
-from typing import Callable
+from typing import Callable, TypeVar
 from uuid import uuid4
+
+T = TypeVar("T")
 
 
 @dataclass(frozen=True)
@@ -16,11 +18,7 @@ class LeaseSnapshot:
 
 
 class ControlLeaseManager:
-    """Single-owner, dead-man-style command lease.
-
-    A lease is local to this process and uses monotonic time. Refreshing an
-    expired lease is forbidden: the operator must acquire a new lease.
-    """
+    """Single-owner, dead-man-style command lease using monotonic time."""
 
     def __init__(self, *, clock: Callable[[], float] = monotonic) -> None:
         self._clock = clock
@@ -49,13 +47,23 @@ class ControlLeaseManager:
 
     def valid(self, token: str) -> bool:
         with self._lock:
-            lease = self._lease
-            if lease is None:
-                return False
-            if self._clock() >= lease.expires_at:
-                self._lease = None
-                return False
-            return lease.token == token
+            return self._valid_locked(token)
+
+    def execute_if_valid(self, token: str, action: Callable[[], T]) -> T:
+        """Hold the lease lock across validation and dispatch to close expiry races."""
+        with self._lock:
+            if not self._valid_locked(token):
+                raise PermissionError("Control lease is missing, expired, or belongs to another session.")
+            return action()
+
+    def _valid_locked(self, token: str) -> bool:
+        lease = self._lease
+        if lease is None:
+            return False
+        if self._clock() >= lease.expires_at:
+            self._lease = None
+            return False
+        return lease.token == token
 
     def release(self, token: str) -> bool:
         with self._lock:
@@ -77,7 +85,7 @@ class ControlLeaseManager:
 
     @staticmethod
     def _validate(owner: str, ttl_s: float) -> None:
-        if not owner.strip() or len(owner) > 64:
+        if not isinstance(owner, str) or not owner.strip() or len(owner) > 64:
             raise ValueError("Lease owner must contain 1-64 characters.")
         if isinstance(ttl_s, bool) or not isinstance(ttl_s, (int, float)) or not isfinite(ttl_s) or ttl_s <= 0 or ttl_s > 2.0:
             raise ValueError("Lease duration must be greater than 0 and at most 2 seconds.")
