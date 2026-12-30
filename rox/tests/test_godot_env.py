@@ -26,6 +26,7 @@ def test_godot_reach_observation_validation():
 def test_godot_reach_action_validation_without_launching_process():
     env = object.__new__(GodotReachEnv)
     env._last_observation = None
+    env._recorder = None
     env._request = lambda method, params=None: {"accepted": True} if method == "robot.command" else {
         "observation": [0] * 30, "reward": 0.0, "terminated": False, "truncated": False
     }
