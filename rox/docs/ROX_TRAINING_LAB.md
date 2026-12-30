@@ -24,9 +24,9 @@ Install Godot 4.6 and ensure `godot --version` works, or pass the executable wit
 python scripts/train_rox_reach.py --steps 200000 --envs 4 --output .rox/models/rox_reach_ppo
 ```
 
-The runner creates one private temporary project copy per environment, starts independent Godot processes on separate localhost ports, communicates over JSONL protocol v2, trains PPO in parallel, writes checkpoints, and saves the final model.
+The runner creates one private temporary project copy per environment, starts independent Godot processes on separate localhost ports, communicates over JSONL protocol v2, trains PPO in parallel, writes checkpoints, and saves the final model. Each rollout can optionally be recorded as an audited ROX episode dataset by passing `dataset_root` to `GodotReachEnv`.
 
-## Boundaries
+## Evaluate\n\n```powershell\npython scripts/evaluate_rox_policy.py --model .rox/models/rox_reach_ppo.zip --episodes 30\n```\n\nThe evaluation report includes success rate, steps, final target distance, and reward for each episode.\n\n## Boundaries
 
 - This is a three-arm kinematic reach baseline; base navigation, contact/grasp physics, and payload dynamics are not trained yet.
 - The existing main scene's static-body arm hierarchy is not treated as a validated articulated physics model.
