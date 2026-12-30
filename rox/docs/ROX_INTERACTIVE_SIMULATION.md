@@ -21,7 +21,7 @@ if (-not (Test-Path $model)) {
 python .\rox\scripts\rox_interactive.py --godot 'E:\Desktop\Desktop\Godot.exe' --model '.rox\models\rox_reach_ppo.zip' --voice --tts --vosk-model $model
 ```
 
-Speak commands such as `move forward`, `turn left`, `raise left arm`, `extend right arm`, `rotate turret left`, or combine up to six actions with `and then` (for example: `raise left arm for 1 second and then move forward for 2 seconds`). Durations are bounded to 0.1–3 seconds per action. Also use `stop`, `status`, `reach target`, or `what do you see`. Say `shut down ROX` to exit.
+Speak commands such as `move forward`, `go straight`, `move ahead`, `reverse`, `turn left`, `go right`, `raise left arm`, `lift the left arm`, `move the right arm up`, `extend right arm`, or `rotate turret left`. Polite prefixes such as `please` and `hey ROX` are accepted for supported commands. Combine up to six actions with `and then` (for example: `raise left arm for 1 second and then move forward for 2 seconds`). Durations are bounded to 0.1–3 seconds per action. Unsupported intents such as navigation to named rooms, object pickup, and delivery remain rejected. Also use `stop`, `status`, `reach target`, or `what do you see`. Say `shut down ROX` to exit.
 
 Voice recognition uses the Vosk English model and the default Windows microphone. TTS uses the default Windows speech output. General questions are answered by the configured local Ollama model.
 
