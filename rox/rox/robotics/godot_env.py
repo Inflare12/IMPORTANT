@@ -76,6 +76,8 @@ class GodotReachEnv(gym.Env):
         self.observation_space = spaces.Box(low=-1.0, high=1.0, shape=(30,), dtype=np.float32)
         self._workspace: tempfile.TemporaryDirectory[str] | None = None
         self._process: subprocess.Popen[str] | None = None
+        self._log_path: Path | None = None
+        self._log_stream = None
         self._request_id = 0
         self._start_process()
         limits = {name: JointLimit(-1.0, 1.0) for name in _GodotCommandSink.JOINT_NAMES}
@@ -97,10 +99,12 @@ class GodotReachEnv(gym.Env):
         if self.render_mode is None:
             command.append("--disable-render-loop")
         command.extend(["--", f"--port={self.port}"])
+        self._log_path = Path(self._workspace.name) / "godot.log"
+        self._log_stream = self._log_path.open("w", encoding="utf-8")
         self._process = subprocess.Popen(
             command,
             cwd=project,
-            stdout=subprocess.DEVNULL,
+            stdout=self._log_stream,
             stderr=subprocess.STDOUT,
             text=True,
         )
@@ -115,8 +119,11 @@ class GodotReachEnv(gym.Env):
             except OSError as exc:
                 last_error = exc
                 time.sleep(0.1)
+        log_text = ""
+        if self._log_path is not None and self._log_path.is_file():
+            log_text = self._log_path.read_text(encoding="utf-8", errors="replace")[-6000:]
         self.close()
-        raise TimeoutError(f"Godot training bridge did not become ready: {last_error}")
+        raise TimeoutError(f"Godot training bridge did not become ready: {last_error}. Godot output:\n{log_text}")
 
     def _request(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         self._request_id += 1
@@ -226,6 +233,9 @@ class GodotReachEnv(gym.Env):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=5)
+        if self._log_stream is not None:
+            self._log_stream.close()
+            self._log_stream = None
         if self._workspace is not None:
             self._workspace.cleanup()
             self._workspace = None
