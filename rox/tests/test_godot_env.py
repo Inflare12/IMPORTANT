@@ -10,7 +10,7 @@ from rox.robotics.godot_env import GodotReachEnv
 
 
 def test_godot_reach_observation_validation():
-    observation = GodotReachEnv._observation({"observation": Array(26).fill(0.1)})
+    observation = GodotReachEnv._observation({"observation": [0.1] * 26})
     assert observation.shape == (26,)
     assert observation.dtype == np.float32
     with pytest.raises(ValueError):
@@ -42,9 +42,9 @@ def test_godot_training_project_live_bridge():
     try:
         obs_a, _ = env_a.reset(seed=11)
         obs_b, _ = env_b.reset(seed=12)
-        assert obs_a.shape == (5,)
-        assert obs_b.shape == (5,)
-        next_obs, reward, terminated, truncated, info = env_a.step(np.array([0.5, -0.25], dtype=np.float32))
+        assert obs_a.shape == (26,)
+        assert obs_b.shape == (26,)
+        next_obs, reward, terminated, truncated, info = env_a.step(np.zeros(14, dtype=np.float32))
         assert next_obs.shape == (26,)
         assert np.isfinite(reward)
         assert isinstance(terminated, bool)
