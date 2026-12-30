@@ -14,6 +14,35 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
+from rox.robotics.contracts import JointLimit, RobotCommand
+from rox.robotics.controller import RobotController
+from rox.robotics.runtime import RobotRuntime
+from rox.robotics.safety import SafetySupervisor
+
+
+class _GodotCommandSink:
+    JOINT_NAMES = (
+        "turret_yaw",
+        "left_base_yaw", "left_shoulder_pitch", "left_elbow_pitch", "left_wrist_pitch", "left_wrist_roll",
+        "right_base_yaw", "right_shoulder_pitch", "right_elbow_pitch", "right_wrist_pitch", "right_wrist_roll",
+        "floor_base_yaw", "floor_shoulder_pitch", "floor_elbow_pitch", "floor_wrist_pitch",
+    )
+
+    def __init__(self, request) -> None:
+        self._request = request
+
+    def send(self, command: RobotCommand) -> dict[str, Any]:
+        values = [
+            command.base.get("forward", 0.0),
+            command.base.get("lateral", 0.0),
+            command.base.get("yaw", 0.0),
+        ]
+        values.extend(command.joints.get(name, 0.0) for name in self.JOINT_NAMES)
+        return self._request("robot.command", {"params": {"actions": values}})
+
+    def stop(self) -> None:
+        self._request("robot.command", {"params": {"actions": [0.0] * 18}})
+
 
 class GodotReachEnv(gym.Env):
     """Gymnasium environment backed by an isolated Godot ROX reach-task process."""
@@ -49,6 +78,12 @@ class GodotReachEnv(gym.Env):
         self._process: subprocess.Popen[str] | None = None
         self._request_id = 0
         self._start_process()
+        limits = {name: JointLimit(-1.0, 1.0) for name in _GodotCommandSink.JOINT_NAMES}
+        safety = SafetySupervisor(limits, max_base_component=1.0, max_yaw_component=1.0)
+        self.controller = RobotController(_GodotCommandSink(self._request), safety)
+        self.runtime = RobotRuntime(self.controller)
+        self.runtime.arm(operator_confirmed=True)
+        self._lease = self.runtime.acquire_control("ppo-training", ttl_s=2.0)
 
     def _start_process(self) -> None:
         self._workspace = tempfile.TemporaryDirectory(prefix=f"rox-godot-{self.port}-")
@@ -142,7 +177,15 @@ class GodotReachEnv(gym.Env):
             raise ValueError("ROX action must contain 18 finite values.")
         values = np.clip(values, -1.0, 1.0)
         previous_observation = self._last_observation.copy() if self._last_observation is not None else None
-        self._request("robot.command", {"params": {"actions": values.tolist()}})
+        self.runtime.refresh_control(self._lease.token, ttl_s=2.0)
+        joint_values = dict(zip(_GodotCommandSink.JOINT_NAMES, values[3:].tolist(), strict=True))
+        command = RobotCommand(
+            joints=joint_values,
+            base={"forward": float(values[0]), "lateral": float(values[1]), "yaw": float(values[2])},
+            deadman=True,
+            source="policy",
+        )
+        self.runtime.command(self._lease.token, command)
         payload = self._request("step")
         observation = self._observation(payload)
         reward = float(payload.get("reward", 0.0))
@@ -170,6 +213,11 @@ class GodotReachEnv(gym.Env):
     def close(self) -> None:
         if self._recorder is not None and self._recorder.episode_id is not None:
             self._recorder.finish(outcome="aborted")
+        if hasattr(self, "runtime"):
+            try:
+                self.runtime.release_control(self._lease.token)
+            except (OSError, RuntimeError):
+                pass
         process, self._process = self._process, None
         if process is not None and process.poll() is None:
             process.terminate()
