@@ -156,12 +156,21 @@ class GodotReachEnv(gym.Env):
         if not raw:
             self._drop_connection()
             raise ConnectionError("Godot training bridge closed without a response.")
-        response = json.loads(raw.decode("utf-8"))
+        try:
+            response = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            self._drop_connection()
+            raise ConnectionError("Godot training bridge returned invalid JSON.") from exc
         if response.get("version") != 2 or response.get("id") != self._request_id:
+            self._drop_connection()
             raise ConnectionError("Godot training bridge protocol mismatch.")
         if not response.get("ok"):
             raise RuntimeError(response.get("error") or "Godot training request failed.")
-        return response.get("payload", {})
+        payload = response.get("payload", {})
+        if not isinstance(payload, dict):
+            self._drop_connection()
+            raise ConnectionError("Godot training bridge returned an invalid payload.")
+        return payload
 
     def _drop_connection(self) -> None:
         reader, self._reader = self._reader, None
