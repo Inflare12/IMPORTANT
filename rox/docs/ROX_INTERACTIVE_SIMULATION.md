@@ -30,3 +30,7 @@ Voice recognition uses the Vosk English model and the default Windows microphone
 The PPO model is a reach-target policy, not a general task-solving brain. The voice layer transcribes commands and routes supported intents. The current command planner executes bounded base, turret, and arm-joint motion sequences. It does not yet provide object localization, collision-aware path planning, gripper actuation/contact, verified pickup, or delivery; those tasks must be reported as unsupported rather than claimed complete. YOLO perception requires a compatible trained weights file passed with `--vision-model`.
 
 ROX must not claim a task succeeded unless the simulator reports success.
+
+### Camera-grounded object questions
+
+With a compatible YOLO weights file supplied through `--vision-model`, ROX can answer `what objects can you see`, `list visible objects`, `is there a bottle`, `do you see a cup`, and `find a chair` from a newly captured virtual-camera frame. Reports include only detections meeting the confidence threshold. A negative result means the detector did not identify that label in that frame; it does not prove the object is absent. These queries do not enable object navigation, grasping, pickup, or delivery.
