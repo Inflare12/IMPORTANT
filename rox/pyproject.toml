@@ -20,6 +20,13 @@ dev = [
 server = [
   "stripe>=11,<12",
 ]
+training = [
+  "gymnasium>=1.0,<2",
+  "numpy>=1.26,<3",
+]
+rl = [
+  "stable-baselines3>=2.5,<3",
+]
 
 [project.scripts]
 rox = "rox.app:main"
