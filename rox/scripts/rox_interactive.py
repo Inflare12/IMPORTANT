@@ -159,7 +159,7 @@ class ROXInteractive:
             "turn right": (0.0, 0.0, 1.0),
         }
         duration_match = re.fullmatch(
-            r"(move forward|go forward|move backward|go backward|move left|move right|turn left|turn right)\\s+(\\d+(?:\\.\\d+)?)\\s*(?:s|seconds?)",
+            r"(move forward|go forward|move backward|go backward|move left|move right|turn left|turn right)\s+(\\d+(?:\.\\d+)?)\s*(?:s|seconds?)",
             command,
         )
         duration = 0.5
