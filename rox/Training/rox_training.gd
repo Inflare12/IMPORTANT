@@ -3,14 +3,18 @@ extends Node3D
 const MAX_STEPS := 300
 const ACTION_RATE := 1.8
 const SUCCESS_DISTANCE := 0.13
-const JOINT_COUNT := 14
+const JOINT_COUNT := 15
+const ACTION_COUNT := 18
 const ARM_COUNT := 3
 const JOINT_LIMITS := [
+	PI,
 	1.4, 1.2, 1.8, 1.4, 1.5,
 	1.4, 1.2, 1.8, 1.4, 1.5,
 	1.4, 1.2, 1.8, 1.4
 ]
 
+var chassis: Node3D
+var turret: Node3D
 var joint_angles := PackedFloat32Array()
 var action := PackedFloat32Array()
 var joint_nodes: Array[Node3D] = []
@@ -47,7 +51,7 @@ func _build_world() -> void:
 	floor.material_override = floor_material
 	add_child(floor)
 
-	var chassis := Node3D.new()
+	chassis = Node3D.new()
 	chassis.name = "Chassis"
 	add_child(chassis)
 	_add_box(chassis, "ChassisShell", Vector3(0.72, 0.28, 0.62), Vector3(0, 0.22, 0), Color(0.12, 0.16, 0.22))
@@ -66,7 +70,7 @@ func _build_world() -> void:
 			wheel.material_override = wheel_material
 			chassis.add_child(wheel)
 
-	var turret := Node3D.new()
+	turret = Node3D.new()
 	turret.name = "RotatingUpperModule"
 	turret.position.y = 0.48
 	chassis.add_child(turret)
@@ -177,7 +181,11 @@ func _rox_reset(options: Dictionary = {}) -> Dictionary:
 	action = PackedFloat32Array()
 	for index in range(JOINT_COUNT):
 		joint_angles.append(0.0)
+	for index in range(ACTION_COUNT):
 		action.append(0.0)
+	chassis.position = Vector3.ZERO
+	chassis.rotation = Vector3.ZERO
+	turret.rotation = Vector3.ZERO
 	active_arm = randi_range(0, ARM_COUNT - 1)
 	episode_steps = 0
 	episode_reward = 0.0
@@ -192,9 +200,9 @@ func _rox_command(params: Dictionary) -> Dictionary:
 	if terminated:
 		return {"error": "Episode is terminated; reset before sending actions."}
 	var values = params.get("actions", [])
-	if not (values is Array) or values.size() != JOINT_COUNT:
-		return {"error": "Expected exactly 14 joint actions."}
-	for index in range(JOINT_COUNT):
+	if not (values is Array) or values.size() != ACTION_COUNT:
+		return {"error": "Expected 18 actions: base motion, turret rotation and 14 arm joints."}
+	for index in range(ACTION_COUNT):
 		var value := float(values[index])
 		if not is_finite(value):
 			return {"error": "Joint actions must be finite."}
@@ -204,9 +212,13 @@ func _rox_command(params: Dictionary) -> Dictionary:
 func _rox_step() -> Dictionary:
 	if terminated:
 		return {"error": "Episode is terminated; reset before stepping."}
-	for index in range(JOINT_COUNT):
-		var limit: float = JOINT_LIMITS[index]
-		joint_angles[index] = clampf(joint_angles[index] + action[index] * ACTION_RATE * 0.05, -limit, limit)
+	chassis.position.x = clampf(chassis.position.x + action[0] * 0.02, -2.5, 2.5)
+	chassis.position.z = clampf(chassis.position.z + action[1] * 0.02, -2.5, 2.5)
+	chassis.rotation.y = wrapf(chassis.rotation.y + action[2] * 0.025, -PI, PI)
+	joint_angles[0] = clampf(joint_angles[0] + action[3] * ACTION_RATE * 0.05, -PI, PI)
+	for index in range(14):
+		var limit: float = JOINT_LIMITS[index + 1]
+		joint_angles[index + 1] = clampf(joint_angles[index + 1] + action[index + 4] * ACTION_RATE * 0.05, -limit, limit)
 	_apply_joint_angles()
 	episode_steps += 1
 	var distance := _active_distance()
@@ -231,7 +243,8 @@ func _rox_step() -> Dictionary:
 	}
 
 func _apply_joint_angles() -> void:
-	var offset := 0
+	turret.rotation.y = joint_angles[0]
+	var offset := 1
 	for arm_index in range(ARM_COUNT):
 		var count := 5 if arm_index < 2 else 4
 		for joint_index in range(count):
@@ -248,6 +261,9 @@ func _active_distance() -> float:
 
 func _observation() -> Array:
 	var result: Array = []
+	result.append(chassis.position.x / 3.0)
+	result.append(chassis.position.z / 3.0)
+	result.append(chassis.rotation.y / PI)
 	for index in range(JOINT_COUNT):
 		result.append(joint_angles[index] / JOINT_LIMITS[index])
 	for tool in tool_nodes:
