@@ -1,0 +1,43 @@
+name: ROX Python CI
+
+on:
+  pull_request:
+    paths:
+      - "rox/**"
+      - ".github/workflows/rox-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "rox/**"
+      - ".github/workflows/rox-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rox-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rox
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: rox/pyproject.toml
+      - run: sudo apt-get update
+      - run: sudo apt-get install -y libegl1
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e ".[dev,server]"
+      - run: python -m compileall -q rox
+      - run: pytest -q
