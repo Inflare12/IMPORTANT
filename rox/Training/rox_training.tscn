@@ -1,64 +1,6 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=2 format=3]
 
 [ext_resource type="Script" path="res://rox_training.gd" id="1"]
 
-[sub_resource type="BoxMesh" id="BaseMesh"]
-size = Vector3(0.8, 0.25, 0.65)
-
-[sub_resource type="BoxMesh" id="UpperMesh"]
-size = Vector3(1.0, 0.12, 0.12)
-
-[sub_resource type="BoxMesh" id="LowerMesh"]
-size = Vector3(0.8, 0.09, 0.09)
-
-[sub_resource type="SphereMesh" id="TargetMesh"]
-radius = 0.11
-height = 0.22
-
-[sub_resource type="StandardMaterial3D" id="TargetMaterial"]
-albedo_color = Color(0.2, 0.9, 0.35, 1)
-
 [node name="ROXTraining" type="Node3D"]
 script = ExtResource("1")
-
-[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
-
-[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
-rotation = Vector3(-0.8, -0.5, 0)
-
-[node name="Camera3D" type="Camera3D" parent="."]
-position = Vector3(2.1, 2.0, 4.8)
-rotation = Vector3(-0.32, 0.35, 0)
-current = true
-
-[node name="Floor" type="MeshInstance3D" parent="."]
-position = Vector3(0, -0.15, 0)
-mesh = SubResource("BaseMesh")
-
-[node name="Robot" type="Node3D" parent="."]
-position = Vector3(-0.5, 0.0, 0)
-
-[node name="Base" type="MeshInstance3D" parent="Robot"]
-position = Vector3(0, 0.2, 0)
-mesh = SubResource("BaseMesh")
-
-[node name="Shoulder" type="Node3D" parent="Robot"]
-position = Vector3(0, 0.45, 0)
-
-[node name="UpperLink" type="MeshInstance3D" parent="Robot/Shoulder"]
-position = Vector3(0.5, 0, 0)
-mesh = SubResource("UpperMesh")
-
-[node name="Elbow" type="Node3D" parent="Robot/Shoulder"]
-position = Vector3(1.0, 0, 0)
-
-[node name="LowerLink" type="MeshInstance3D" parent="Robot/Shoulder/Elbow"]
-position = Vector3(0.4, 0, 0)
-mesh = SubResource("LowerMesh")
-
-[node name="Tool" type="Marker3D" parent="Robot/Shoulder/Elbow"]
-position = Vector3(0.8, 0, 0)
-
-[node name="Target" type="MeshInstance3D" parent="."]
-mesh = SubResource("TargetMesh")
-material_override = SubResource("TargetMaterial")
