@@ -1,5 +1,4 @@
 extends Node3D
-class_name ROXModel
 
 const JOINT_COUNT := 15
 const ARM_COUNT := 3
