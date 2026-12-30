@@ -9,12 +9,7 @@ from rox.robotics.telemetry import TelemetryRegistry
 
 
 class RobotRuntime:
-    """Shared command path for teleoperation, replay and policy inference.
-
-    This runtime deliberately accepts an already-constructed CommandSink.
-    Simulator and hardware transports remain separate adapters; all commands
-    pass through the same safety supervisor owned by RobotController.
-    """
+    """Shared safety-gated command path for teleoperation, replay and policy inference."""
 
     def __init__(
         self,
@@ -37,11 +32,12 @@ class RobotRuntime:
         return self.leases.refresh(token, ttl_s=ttl_s)
 
     def command(self, token: str, command: RobotCommand) -> dict[str, Any]:
-        if not self.leases.valid(token):
-            if self.controller.safety.state.value == "armed":
+        try:
+            return self.leases.execute_if_valid(token, lambda: self.controller.send(command))
+        except PermissionError as exc:
+            if not self.leases.valid(token) and self.controller.safety.state.value == "armed":
                 self.controller.stop()
-            raise PermissionError("No active control lease; command rejected and robot stopped.")
-        return self.controller.send(command)
+            raise PermissionError("No active control lease or safety permission; command rejected.") from exc
 
     def release_control(self, token: str) -> bool:
         released = self.leases.release(token)
@@ -50,7 +46,6 @@ class RobotRuntime:
         return released
 
     def tick(self, *, watchdog_timeout_s: float = 0.75) -> str:
-        """Run from the host loop; returns the safety event that occurred."""
         if self.leases.expire():
             self.controller.stop()
             return "control_lease_expired"
@@ -63,11 +58,10 @@ class RobotRuntime:
         self.controller.emergency_stop(reason)
 
     def observe(self, *, freshness: dict[str, float] | None = None) -> dict[str, Any]:
-        limits = freshness or {}
         return {
             "safety": {
                 "state": self.controller.safety.state.value,
                 "reason": self.controller.safety.reason,
             },
-            "sensors": self.telemetry.snapshot(limits),
+            "sensors": self.telemetry.snapshot(freshness or {}),
         }
