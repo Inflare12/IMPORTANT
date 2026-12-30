@@ -21,12 +21,12 @@ if (-not (Test-Path $model)) {
 python .\rox\scripts\rox_interactive.py --godot 'E:\Desktop\Desktop\Godot.exe' --model '.rox\models\rox_reach_ppo.zip' --voice --tts --vosk-model $model
 ```
 
-Speak commands such as `move forward`, `turn left`, `stop`, `reach target`, `what do you see`, or ask a question. Say `shut down ROX` to exit.
+Speak commands such as `move forward`, `turn left`, `raise left arm`, `extend right arm`, `rotate turret left`, or combine up to six actions with `and then` (for example: `raise left arm for 1 second and then move forward for 2 seconds`). Durations are bounded to 0.1–3 seconds per action. Also use `stop`, `status`, `reach target`, or `what do you see`. Say `shut down ROX` to exit.
 
 Voice recognition uses the Vosk English model and the default Windows microphone. TTS uses the default Windows speech output. General questions are answered by the configured local Ollama model.
 
 ## Current limitations
 
-The PPO model is a reach-target policy, not a general task-solving brain. The voice layer transcribes commands and routes supported intents. The simulation does not yet provide validated obstacle avoidance, object grasping, or delivery. YOLO perception requires a compatible trained weights file passed with `--vision-model`.
+The PPO model is a reach-target policy, not a general task-solving brain. The voice layer transcribes commands and routes supported intents. The current command planner executes bounded base, turret, and arm-joint motion sequences. It does not yet provide object localization, collision-aware path planning, gripper actuation/contact, verified pickup, or delivery; those tasks must be reported as unsupported rather than claimed complete. YOLO perception requires a compatible trained weights file passed with `--vision-model`.
 
 ROX must not claim a task succeeded unless the simulator reports success.
