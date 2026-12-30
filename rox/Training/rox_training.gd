@@ -6,6 +6,7 @@ const SUCCESS_DISTANCE := 0.13
 const ACTION_COUNT := 18
 
 var target: MeshInstance3D
+var training_camera: Camera3D
 var action := PackedFloat32Array()
 var active_arm := 0
 var episode_steps := 0
@@ -23,11 +24,12 @@ func _build_training_world() -> void:
 	light.rotation = Vector3(-0.8, -0.5, 0.0)
 	add_child(light)
 
-	var camera := Camera3D.new()
-	camera.position = Vector3(2.8, 2.5, 4.8)
-	add_child(camera)
-	camera.look_at(Vector3(0.0, 1.0, 0.0))
-	camera.current = true
+	training_camera = Camera3D.new()
+	training_camera.name = "TrainingCamera"
+	training_camera.position = Vector3(2.8, 2.5, 4.8)
+	add_child(training_camera)
+	training_camera.look_at(Vector3(0.0, 1.0, 0.0))
+	training_camera.current = true
 
 	var floor := MeshInstance3D.new()
 	var floor_mesh := BoxMesh.new()
@@ -149,3 +151,41 @@ func _rox_state() -> Dictionary:
 
 func _rox_metrics() -> Dictionary:
 	return {"episode_steps": float(episode_steps), "distance_m": _active_distance(), "episode_reward": episode_reward}
+
+
+
+func _rox_spatial_probe() -> Dictionary:
+	# Simulation-only ground truth for the known training target. This is not
+	# inferred from RGB pixels and must not be presented as sensor performance.
+	if training_camera == null or target == null:
+		return {"available": false, "source": "godot_training_ground_truth", "reason": "Camera or target is unavailable."}
+	var viewport_size := get_viewport().get_visible_rect().size
+	var width := int(viewport_size.x)
+	var height := int(viewport_size.y)
+	if width <= 0 or height <= 0:
+		return {"available": false, "source": "godot_training_ground_truth", "reason": "Viewport dimensions are invalid."}
+	var camera_point := training_camera.to_local(target.global_position)
+	var depth_m := -camera_point.z
+	if depth_m <= 0.0 or training_camera.is_position_behind(target.global_position):
+		return {"available": false, "source": "godot_training_ground_truth", "reason": "Target is behind the camera."}
+	var pixel: Vector2 = training_camera.unproject_position(target.global_position)
+	var focal_x: float
+	var focal_y: float
+	var half_fov_tangent := tan(deg_to_rad(training_camera.fov) * 0.5)
+	if training_camera.keep_aspect == Camera3D.KEEP_WIDTH:
+		focal_x = float(width) / (2.0 * half_fov_tangent)
+		focal_y = focal_x
+	else:
+		focal_y = float(height) / (2.0 * half_fov_tangent)
+		focal_x = focal_y
+	return {
+		"available": true,
+		"source": "godot_training_ground_truth",
+		"label": "training_target",
+		"pixel_center": [pixel.x, pixel.y],
+		"depth_m": depth_m,
+		"camera_position_m": [camera_point.x, -camera_point.y, depth_m],
+		"intrinsics": {"fx": focal_x, "fy": focal_y, "cx": float(width) * 0.5, "cy": float(height) * 0.5},
+		"image_size": [width, height],
+		"in_viewport": pixel.x >= 0.0 and pixel.x < width and pixel.y >= 0.0 and pixel.y < height
+	}
