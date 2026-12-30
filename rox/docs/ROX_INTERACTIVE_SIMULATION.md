@@ -14,8 +14,8 @@ From the repository root in PowerShell:
 python -m pip install -e ".\rox[training,rl,speech,vision]"
 ```
 
-Install and start Ollama separately if general conversational answers are
-wanted, then pull the model configured below (default: `qwen2.5:1.5b`).
+Install Ollama and pull the model configured below (default: `qwen2.5:1.5b`).
+The console starts the local Ollama service automatically when it first needs an answer.
 
 For voice input, download and unpack a Vosk English model and pass its folder
 with `--vosk-model`. Microphone input uses the default Windows recording
