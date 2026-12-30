@@ -10,21 +10,21 @@ from rox.robotics.godot_env import GodotReachEnv
 
 
 def test_godot_reach_observation_validation():
-    observation = GodotReachEnv._observation({"observation": [0.1] * 26})
-    assert observation.shape == (26,)
+    observation = GodotReachEnv._observation({"observation": [0.1] * 30})
+    assert observation.shape == (30,)
     assert observation.dtype == np.float32
     with pytest.raises(ValueError):
         GodotReachEnv._observation({"observation": [0, 1]})
     with pytest.raises(ValueError):
-        GodotReachEnv._observation({"observation": [0, 0, 0, 0, float("nan")] + [0] * 21})
+        GodotReachEnv._observation({"observation": [0, 0, 0, 0, float("nan")] + [0] * 25})
 
 
 def test_godot_reach_action_validation_without_launching_process():
     env = object.__new__(GodotReachEnv)
     env._request = lambda method, params=None: {"accepted": True} if method == "robot.command" else {
-        "observation": [0] * 26, "reward": 0.0, "terminated": False, "truncated": False
+        "observation": [0] * 30, "reward": 0.0, "terminated": False, "truncated": False
     }
-    obs, reward, terminated, truncated, info = env.step(np.zeros(14, dtype=np.float32))
+    obs, reward, terminated, truncated, info = env.step(np.zeros(18, dtype=np.float32))
     assert obs.shape == (26,)
     assert reward == 0.0
     assert not terminated and not truncated
