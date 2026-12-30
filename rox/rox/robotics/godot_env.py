@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
@@ -145,6 +146,17 @@ class GodotReachEnv(gym.Env):
         if not response.get("ok"):
             raise RuntimeError(response.get("error") or "Godot training request failed.")
         return response.get("payload", {})
+
+    def capture_frame(self) -> bytes:
+        """Return the current Godot viewport as PNG bytes."""
+        payload = self._request("capture")
+        encoded = payload.get("png_base64")
+        if not isinstance(encoded, str) or not encoded:
+            raise RuntimeError("Godot bridge returned no viewport image.")
+        try:
+            return base64.b64decode(encoded, validate=True)
+        except ValueError as exc:
+            raise RuntimeError("Godot bridge returned invalid image data.") from exc
 
     @staticmethod
     def _observation(payload: dict[str, Any]) -> np.ndarray:
