@@ -25,7 +25,7 @@ def test_godot_reach_action_validation_without_launching_process():
         "observation": [0] * 30, "reward": 0.0, "terminated": False, "truncated": False
     }
     obs, reward, terminated, truncated, info = env.step(np.zeros(18, dtype=np.float32))
-    assert obs.shape == (26,)
+    assert obs.shape == (30,)
     assert reward == 0.0
     assert not terminated and not truncated
     with pytest.raises(ValueError):
@@ -43,9 +43,9 @@ def test_godot_training_project_live_bridge():
         obs_a, _ = env_a.reset(seed=11)
         obs_b, _ = env_b.reset(seed=11)
         assert np.allclose(obs_a, obs_b)
-        assert obs_a.shape == (26,)
-        assert obs_b.shape == (26,)
-        next_obs, reward, terminated, truncated, info = env_a.step(np.zeros(14, dtype=np.float32))
+        assert obs_a.shape == (30,)
+        assert obs_b.shape == (30,)
+        next_obs, reward, terminated, truncated, info = env_a.step(np.zeros(18, dtype=np.float32))
         assert next_obs.shape == (26,)
         assert np.isfinite(reward)
         assert isinstance(terminated, bool)
