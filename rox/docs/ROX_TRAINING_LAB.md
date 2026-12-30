@@ -13,8 +13,7 @@ The scene is intentionally separate from `Environments_Worlds/world.tscn`. This 
 From the `rox/` directory, create and activate a Python virtual environment, then run:
 
 ```powershell
-python -m pip install -e ".[training]"
-python -m pip install "stable-baselines3>=2.5,<3"
+python -m pip install -e ".[training,rl]"
 ```
 
 Install Godot 4.6 and ensure `godot --version` works, or pass the executable with `--godot`.
@@ -22,10 +21,10 @@ Install Godot 4.6 and ensure `godot --version` works, or pass the executable wit
 ## Train
 
 ```powershell
-python scripts/train_rox_reach.py --steps 200000 --output .rox/models/rox_reach_ppo
+python scripts/train_rox_reach.py --steps 200000 --envs 4 --output .rox/models/rox_reach_ppo
 ```
 
-The runner creates a private temporary copy of the training project, starts Godot headlessly, communicates over localhost JSONL protocol v2, trains PPO, writes checkpoints, and saves the final model.
+The runner creates one private temporary project copy per environment, starts independent Godot processes on separate localhost ports, communicates over JSONL protocol v2, trains PPO in parallel, writes checkpoints, and saves the final model.
 
 ## Boundaries
 
@@ -33,4 +32,4 @@ The runner creates a private temporary copy of the training project, starts Godo
 - The existing main scene's static-body arm hierarchy is not treated as a validated articulated physics model.
 - The training environment has no calibrated collision, payload, actuator, sensor-noise, battery, or real-world dynamics model yet.
 - Do not transfer this policy to physical hardware. Physical use requires validated kinematics, collision models, actuator limits, independent emergency-stop circuitry, and supervised testing.
-- Parallel multi-robot training and demonstrations-to-policy imitation learning remain follow-on milestones.
+- The parallel instances are copies of this reach-task benchmark, not copies of the complete ROX mobile-manipulator model. Demonstrations-to-policy imitation learning remains a follow-on milestone.
