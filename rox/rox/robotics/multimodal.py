@@ -126,3 +126,39 @@ class TaskCoordinator:
             if item.label.lower() == request.target.lower()
         ]
         return max(candidates, key=lambda item: item.confidence, default=None)
+
+def describe_perception(
+    frame: PerceptionFrame,
+    *,
+    target: str | None = None,
+    minimum_confidence: float = 0.55,
+) -> str:
+    """Describe only detections present in one captured frame.
+
+    This is an inventory/lookup response, not object localization for motion.
+    """
+    if not 0.0 <= minimum_confidence <= 1.0:
+        raise ValueError("Detection confidence threshold must be in [0, 1].")
+    if frame.health != "ok":
+        return "Camera perception is unhealthy; I cannot confirm what is visible."
+    objects = tuple(
+        item for item in frame.objects
+        if item.confidence >= minimum_confidence
+    )
+    if target:
+        matches = [item for item in objects if item.label.casefold() == target.casefold()]
+        if not matches:
+            return f"I cannot detect a {target} in the current camera frame."
+        best = max(matches, key=lambda item: item.confidence)
+        return f"I detect a {best.label} with {best.confidence:.0%} confidence in the current camera frame."
+    if not objects:
+        return "I detect no objects above the confidence threshold in the current camera frame."
+    counts: dict[str, tuple[int, float]] = {}
+    for item in objects:
+        count, best = counts.get(item.label, (0, 0.0))
+        counts[item.label] = (count + 1, max(best, item.confidence))
+    summary = ", ".join(
+        f"{label} ({count}; best confidence {confidence:.0%})"
+        for label, (count, confidence) in sorted(counts.items())
+    )
+    return "Current camera detections: " + summary + "."
