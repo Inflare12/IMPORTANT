@@ -39,7 +39,7 @@ func _handle(peer: StreamPeerTCP, raw: String) -> void:
 	_reply(peer, id, not result.has("error"), result if not result.has("error") else {}, str(result.get("error", "")))
 
 func _reply(peer: StreamPeerTCP, id, ok: bool, payload: Dictionary, error: String) -> void:
-	peer.put_utf8_string(JSON.stringify({"version": 2, "id": id, "ok": ok, "payload": payload, "error": error}) + "\n")
+	peer.put_data((JSON.stringify({"version": 2, "id": id, "ok": ok, "payload": payload, "error": error}) + "\n").to_utf8_buffer())
 
 func _dispatch(method: String, params: Dictionary) -> Dictionary:
 	var root := get_tree().current_scene
