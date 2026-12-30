@@ -11,7 +11,7 @@ simulator observations.
 From the repository root in PowerShell:
 
 ```powershell
-python -m pip install -e ".\rox[training,rl,speech]"
+python -m pip install -e ".\rox[training,rl,speech,vision]"
 ```
 
 Install and start Ollama separately if general conversational answers are
@@ -26,6 +26,10 @@ device. For spoken replies, use `--tts`.
 ```powershell
 python .\rox\scripts\rox_interactive.py --godot "E:\Desktop\Desktop\Godot.exe" --tts --voice --vosk-model "C:\path\to\vosk-model" --vision-model "C:\path\to\yolo-weights.pt"
 ```
+
+The interactive session opens the Godot world in a visible window. Add
+`--vision-model "C:\\path\\to\\yolo-weights.pt"` to enable YOLO detection
+from the virtual viewport. The `vision` extra is installed by the command above.
 
 Text-only mode:
 
