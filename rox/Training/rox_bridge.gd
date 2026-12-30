@@ -6,6 +6,9 @@ var peers: Array[StreamPeerTCP] = []
 
 func _ready() -> void:
 	var port := int(ProjectSettings.get_setting("rox/bridge_port", PORT))
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--port="):
+			port = int(argument.trim_prefix("--port="))
 	if server.listen(port) != OK:
 		push_error("ROX bridge could not listen on port %d" % port)
 
