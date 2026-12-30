@@ -27,7 +27,8 @@ class UltralyticsVisionBackend:
     def detect(self, frame: Any) -> PerceptionFrame:
         results = self.model.predict(frame, conf=self.confidence, verbose=False)
         if not results:
-            return PerceptionFrame(time.time(), "ultralytics", ())
+            height, width = frame.shape[:2]
+            return PerceptionFrame(time.time(), "ultralytics", (), image_size=(int(width), int(height)))
         result = results[0]
         names = result.names
         objects: list[DetectedObject] = []
@@ -40,8 +41,10 @@ class UltralyticsVisionBackend:
                     label=str(names[class_id]),
                     confidence=score,
                     center_xy=((x1 + x2) / 2.0, (y1 + y2) / 2.0),
+                    bbox_xyxy=(x1, y1, x2, y2),
                 ))
-        return PerceptionFrame(time.time(), "ultralytics", tuple(objects))
+        height, width = frame.shape[:2]
+        return PerceptionFrame(time.time(), "ultralytics", tuple(objects), image_size=(int(width), int(height)))
 
 
 class VoskSpeechRecognitionBackend:
