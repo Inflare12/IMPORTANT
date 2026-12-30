@@ -41,3 +41,8 @@ With a compatible YOLO weights file supplied through `--vision-model`, ROX can a
 The perception module now exposes a pinhole-camera projection contract. It converts a detected pixel center into camera-relative metres only when a positive measured depth, valid focal lengths/principal point, and an identified depth source are all supplied. Missing depth or calibration returns no estimate; invalid measurements raise an error. Coordinates are +X right, +Y down, +Z forward in the camera frame. This is not a world coordinate or a robot-base pose.
 
 The current YOLO adapter supplies 2D boxes only. It does not produce depth, and the Godot capture bridge currently returns an RGB image rather than a calibrated depth map. Therefore the new 3D contract is not yet connected to live ROX perception, and no 3D object position or motion authorization is claimed. A real depth source and camera calibration still need to be integrated and validated.
+
+
+The Godot training scene now exposes a `spatial_probe` bridge request for its known randomized training target. It returns the target's projected pixel center, camera-axis depth, camera intrinsics, and camera-relative 3D position from simulator ground truth. The Python environment exposes this as `capture_spatial_probe()`; the integration test checks that calibrated pixel-plus-depth projection agrees with the simulator's camera-relative point.
+
+This probe is intentionally limited to the training target and is labelled `godot_training_ground_truth`. It is not an RGB/YOLO depth estimate, does not identify arbitrary scene objects, and does not authorize robot movement. A real depth sensor or validated rendered-depth pipeline remains a separate requirement.
