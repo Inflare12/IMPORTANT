@@ -12,6 +12,7 @@ gym = pytest.importorskip("gymnasium")
 from rox.robotics.contracts import JointLimit
 from rox.robotics.controller import RobotController
 from rox.robotics.godot_env import GodotReachEnv, _GodotCommandSink
+from rox.robotics.multimodal import CameraIntrinsics, estimate_camera_position
 from rox.robotics.runtime import RobotRuntime
 from rox.robotics.leases import ControlLeaseManager
 from rox.robotics.safety import SafetySupervisor
@@ -71,6 +72,14 @@ def test_godot_training_project_live_bridge():
         assert isinstance(terminated, bool)
         assert isinstance(truncated, bool)
         assert info["steps"] == 1
+        probe = env_a.capture_spatial_probe()
+        assert probe["available"] is True
+        assert probe["source"] == "godot_training_ground_truth"
+        assert probe["depth_m"] > 0
+        intrinsics = CameraIntrinsics(**probe["intrinsics"])
+        estimate = estimate_camera_position(tuple(probe["pixel_center"]), float(probe["depth_m"]), intrinsics, depth_source=probe["source"])
+        assert estimate is not None
+        assert np.allclose(estimate.position_camera_m, probe["camera_position_m"], atol=0.03)
     finally:
         env_a.close()
         env_b.close()
@@ -122,3 +131,18 @@ def test_godot_bridge_reuses_one_tcp_connection_for_multiple_requests():
         if server.is_alive():
             listener.close()
             server.join(timeout=1)
+
+
+def test_spatial_probe_validation_without_launching_godot():
+    env = object.__new__(GodotReachEnv)
+    env._request = lambda method, params=None: {
+        "available": True, "source": "godot_training_ground_truth",
+        "pixel_center": [320.0, 240.0], "depth_m": 2.0,
+        "camera_position_m": [0.0, 0.0, 2.0],
+        "intrinsics": {"fx": 500.0, "fy": 500.0, "cx": 320.0, "cy": 240.0},
+        "image_size": [640, 480],
+    }
+    assert env.capture_spatial_probe()["depth_m"] == 2.0
+    env._request = lambda method, params=None: {"available": True}
+    with pytest.raises(RuntimeError):
+        env.capture_spatial_probe()
