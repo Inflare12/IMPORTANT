@@ -1,4 +1,7 @@
+import json
 import os
+import socket
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -71,3 +74,51 @@ def test_godot_training_project_live_bridge():
     finally:
         env_a.close()
         env_b.close()
+
+
+
+def test_godot_bridge_reuses_one_tcp_connection_for_multiple_requests():
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    port = listener.getsockname()[1]
+    accepted = []
+
+    def serve():
+        connection, _ = listener.accept()
+        accepted.append(connection)
+        with connection:
+            reader = connection.makefile("rb")
+            for expected_id, expected_method in ((1, "state"), (2, "metrics")):
+                request = json.loads(reader.readline().decode("utf-8"))
+                assert request["id"] == expected_id
+                assert request["method"] == expected_method
+                response = {
+                    "version": 2,
+                    "id": expected_id,
+                    "ok": True,
+                    "payload": {"method": expected_method},
+                }
+                connection.sendall((json.dumps(response) + "\\n").encode("utf-8"))
+            reader.close()
+        listener.close()
+
+    server = threading.Thread(target=serve, daemon=True)
+    server.start()
+    env = object.__new__(GodotReachEnv)
+    env.port = port
+    env._request_id = 0
+    env._connection = None
+    env._reader = None
+    try:
+        assert env._request("state") == {"method": "state"}
+        assert env._request("metrics") == {"method": "metrics"}
+        server.join(timeout=2)
+        assert not server.is_alive()
+        assert len(accepted) == 1
+        assert env._connection is not None
+    finally:
+        env._drop_connection()
+        if server.is_alive():
+            listener.close()
+            server.join(timeout=1)
