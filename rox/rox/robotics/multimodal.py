@@ -188,3 +188,70 @@ def describe_perception(
         for label, (count, confidence) in sorted(counts.items())
     )
     return "Current camera detections: " + summary + "."
+
+
+@dataclass(frozen=True)
+class CameraIntrinsics:
+    """Pinhole camera calibration in pixel units."""
+    fx: float
+    fy: float
+    cx: float
+    cy: float
+
+    def __post_init__(self) -> None:
+        values = (self.fx, self.fy, self.cx, self.cy)
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError("Camera intrinsics must be finite.")
+        if self.fx <= 0 or self.fy <= 0:
+            raise ValueError("Camera focal lengths must be positive.")
+
+
+@dataclass(frozen=True)
+class SpatialEstimate:
+    """A camera-relative 3D point derived from calibrated pixels and measured depth.
+
+    Coordinates use the camera convention: +X right, +Y down, +Z forward.
+    This is not a world pose and is not an authorization for robot motion.
+    """
+    position_camera_m: tuple[float, float, float]
+    depth_source: str
+
+    def __post_init__(self) -> None:
+        if len(self.position_camera_m) != 3 or not all(
+            math.isfinite(value) for value in self.position_camera_m
+        ):
+            raise ValueError("Camera-relative position must contain three finite values.")
+        if self.position_camera_m[2] <= 0:
+            raise ValueError("Camera-relative depth must be positive.")
+        if not self.depth_source.strip():
+            raise ValueError("A depth source must be identified.")
+
+
+def estimate_camera_position(
+    center_xy: tuple[float, float] | None,
+    depth_m: float | None,
+    intrinsics: CameraIntrinsics | None,
+    *,
+    depth_source: str | None = None,
+) -> SpatialEstimate | None:
+    """Project a pixel center into camera coordinates only with real depth/calibration.
+
+    Returns None when any required measurement is missing. A monocular 2D
+    detector alone cannot supply metric depth.
+    """
+    if center_xy is None or depth_m is None or intrinsics is None or not depth_source:
+        return None
+    if len(center_xy) != 2 or not all(math.isfinite(value) for value in center_xy):
+        raise ValueError("Pixel center must contain two finite coordinates.")
+    if not math.isfinite(depth_m) or depth_m <= 0:
+        raise ValueError("Measured depth must be finite and positive.")
+    x_px, y_px = center_xy
+    z_m = depth_m
+    return SpatialEstimate(
+        position_camera_m=(
+            (x_px - intrinsics.cx) * z_m / intrinsics.fx,
+            (y_px - intrinsics.cy) * z_m / intrinsics.fy,
+            z_m,
+        ),
+        depth_source=depth_source,
+    )
