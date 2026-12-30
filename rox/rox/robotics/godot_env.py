@@ -197,6 +197,17 @@ class GodotReachEnv(gym.Env):
         except ValueError as exc:
             raise RuntimeError("Godot bridge returned invalid image data.") from exc
 
+    def capture_spatial_probe(self) -> dict[str, Any]:
+        """Return simulation-only ground-truth depth for the known training target."""
+        payload = self._request("spatial_probe")
+        if not isinstance(payload, dict) or not isinstance(payload.get("available"), bool):
+            raise RuntimeError("Godot bridge returned an invalid spatial probe.")
+        if payload["available"]:
+            required = ("pixel_center", "depth_m", "camera_position_m", "intrinsics", "image_size")
+            if any(key not in payload for key in required):
+                raise RuntimeError("Godot spatial probe is missing calibrated measurements.")
+        return payload
+
     @staticmethod
     def _observation(payload: dict[str, Any]) -> np.ndarray:
         values = payload.get("observation")
