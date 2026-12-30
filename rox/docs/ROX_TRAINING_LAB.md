@@ -26,7 +26,15 @@ python scripts/train_rox_reach.py --steps 200000 --envs 4 --output .rox/models/r
 
 The runner creates one private temporary project copy per environment, starts independent Godot processes on separate localhost ports, communicates over JSONL protocol v2, trains PPO in parallel, writes checkpoints, and saves the final model. Each rollout can optionally be recorded as an audited ROX episode dataset by passing `dataset_root` to `GodotReachEnv`.
 
-## Evaluate\n\n```powershell\npython scripts/evaluate_rox_policy.py --model .rox/models/rox_reach_ppo.zip --episodes 30\n```\n\nThe evaluation report includes success rate, steps, final target distance, and reward for each episode.\n\n## Boundaries
+## Evaluate
+
+```powershell
+python scripts/evaluate_rox_policy.py --model .rox/models/rox_reach_ppo.zip --episodes 30
+```
+
+The evaluation report includes success rate, steps, final target distance, and reward for each episode.
+
+## Boundaries
 
 - This is a three-arm kinematic reach baseline; base navigation, contact/grasp physics, and payload dynamics are not trained yet.
 - The existing main scene's static-body arm hierarchy is not treated as a validated articulated physics model.
