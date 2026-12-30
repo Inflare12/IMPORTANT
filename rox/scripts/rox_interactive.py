@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from rox.robotics.godot_env import GodotReachEnv
+from rox.robotics.state_verification import motion_confirmed
 from rox.robotics.task_planner import parse_task
 
 
@@ -158,7 +159,6 @@ class ROXInteractive:
                     self.advance(np.asarray(step.action, dtype=np.float32), step.seconds)
                     after = self.state().get("state", {})
                     executed.append(step.phrase)
-                    from rox.robotics.state_verification import motion_confirmed
                     changed = motion_confirmed(before, after, step.action)
                     verified.append(changed)
                     if not changed:
