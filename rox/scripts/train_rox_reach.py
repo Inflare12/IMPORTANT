@@ -84,7 +84,11 @@ def main() -> None:
         model.learn(total_timesteps=args.steps, callback=callbacks, progress_bar=False)
         model.save(str(args.output))
     finally:
-        env.close()
+        try:
+            env.close()
+        except (EOFError, BrokenPipeError, OSError) as exc:
+            # A worker may already have exited; preserve the original training error.
+            print(f"Environment shutdown warning: {exc}")
 
 
 if __name__ == "__main__":
