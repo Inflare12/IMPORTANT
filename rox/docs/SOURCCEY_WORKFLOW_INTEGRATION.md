@@ -30,9 +30,10 @@ firmware, CAD, URDF, or source files.
 
 A lease is not an emergency-stop circuit. Physical robots still require an
 independent hardware E-stop, validated joint limits, calibrated sensors,
-disconnect testing, and supervised bench testing. ROX's current Godot scene
-must be separately validated for articulated joint control before a policy or
-teleoperation workflow can claim full robot support.
+disconnect testing, and supervised bench testing. ROX now has a shared articulated model and control API in the main and training
+scenes. The model is still kinematic: it is not a validated contact-physics,
+actuator, payload, or hardware model. The training scene has a separate live
+bridge validation; this does not imply physical readiness.
 
 ## Licensing and reuse boundary
 
