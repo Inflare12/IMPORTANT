@@ -118,7 +118,10 @@ class GodotReachEnv(gym.Env):
         super().reset(seed=seed)
         if self._recorder is not None and self._recorder.episode_id is not None:
             self._recorder.finish(outcome="aborted")
-        payload = self._request("reset", options or {})
+        reset_options = dict(options or {})
+        if seed is not None:
+            reset_options["seed"] = int(seed)
+        payload = self._request("reset", reset_options)
         observation = self._observation(payload)
         self._last_observation = observation.copy()
         if self.dataset_root is not None:
