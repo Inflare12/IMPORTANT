@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -27,3 +30,26 @@ def test_godot_reach_action_validation_without_launching_process():
     assert not terminated and not truncated
     with pytest.raises(ValueError):
         env.step(np.array([0.1], dtype=np.float32))
+
+
+def test_godot_training_project_live_bridge():
+    binary = os.environ.get("ROX_GODOT_BIN")
+    if not binary:
+        pytest.skip("Godot executable is not configured.")
+    project = Path(__file__).resolve().parents[1] / "Training"
+    env_a = GodotReachEnv(project, godot_binary=binary, port=5127)
+    env_b = GodotReachEnv(project, godot_binary=binary, port=5128)
+    try:
+        obs_a, _ = env_a.reset(seed=11)
+        obs_b, _ = env_b.reset(seed=12)
+        assert obs_a.shape == (5,)
+        assert obs_b.shape == (5,)
+        next_obs, reward, terminated, truncated, info = env_a.step(np.array([0.5, -0.25], dtype=np.float32))
+        assert next_obs.shape == (5,)
+        assert np.isfinite(reward)
+        assert isinstance(terminated, bool)
+        assert isinstance(truncated, bool)
+        assert info["steps"] == 1
+    finally:
+        env_a.close()
+        env_b.close()
