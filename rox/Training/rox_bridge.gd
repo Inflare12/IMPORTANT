@@ -60,6 +60,7 @@ func _dispatch(method: String, params: Dictionary) -> Dictionary:
 		return {"error": "No active training scene."}
 	match method:
 		"observe": return {"scene": root.name, "state": _hook(root, "_rox_state"), "metrics": _hook(root, "_rox_metrics")}
+		"spatial_probe": return _hook(root, "_rox_spatial_probe")
 		"capture":
 			var frame := root.get_viewport().get_texture().get_image()
 			if frame == null or frame.is_empty():
