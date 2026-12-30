@@ -46,6 +46,8 @@ jobs:
           chmod +x /tmp/godot/Godot_v4.6-stable_linux.x86_64
           echo "ROX_GODOT_BIN=/tmp/godot/Godot_v4.6-stable_linux.x86_64" >> "$GITHUB_ENV"
       - run: python -m compileall -q rox
+      - name: Import main Godot project resources
+        run: /tmp/godot/Godot_v4.6-stable_linux.x86_64 --headless --editor --path . --quit
       - name: Validate main ROX scene
         run: /tmp/godot/Godot_v4.6-stable_linux.x86_64 --headless --path . --quit-after 2
       - name: Validate training scene and live bridge
