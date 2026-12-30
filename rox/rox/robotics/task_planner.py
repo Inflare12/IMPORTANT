@@ -39,7 +39,7 @@ _ARM_ELBOW = {"left": 6, "right": 11, "floor": 16}
 
 
 def _duration(text: str) -> tuple[str, float]:
-    match = re.search(r"\\s+(?:for\\s+)?(\\d+(?:\\.\\d+)?)\\s*(?:s|sec|secs|second|seconds)\\s*$", text)
+    match = re.search(r"\s+(?:for\s+)?(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)\s*$", text)
     if not match:
         return text.strip(), 0.5
     return text[:match.start()].strip(), min(3.0, max(0.1, float(match.group(1))))
@@ -50,7 +50,7 @@ def parse_task(text: str) -> ParsedTask | None:
     normalized = " ".join(text.lower().strip().split())
     if not normalized:
         return None
-    parts = re.split(r"\\s+(?:and then|then|and)\\s+", normalized)
+    parts = re.split(r"\s+(?:and then|then|and)\s+", normalized)
     if not 1 <= len(parts) <= 6:
         return None
 
@@ -66,7 +66,7 @@ def parse_task(text: str) -> ParsedTask | None:
             continue
 
         arm_match = re.fullmatch(
-            r"(raise|lower|extend|retract)\\s+(left|right|floor)(?:\\s+arm)?", phrase
+            r"(raise|lower|extend|retract)\s+(left|right|floor)(?:\s+arm)?", phrase
         )
         if arm_match:
             operation, arm = arm_match.groups()
@@ -75,7 +75,7 @@ def parse_task(text: str) -> ParsedTask | None:
             steps.append(MotionStep(phrase, tuple(action), seconds))
             continue
 
-        turret_match = re.fullmatch(r"(rotate|turn)\\s+(?:the\\s+)?(upper module|turret)\\s+(left|right)", phrase)
+        turret_match = re.fullmatch(r"(rotate|turn)\s+(?:the\s+)?(upper module|turret)\s+(left|right)", phrase)
         if turret_match:
             side = turret_match.group(3)
             action[3] = -0.65 if side == "left" else 0.65
