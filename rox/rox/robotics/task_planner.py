@@ -51,7 +51,7 @@ _FILLER_SUFFIXES = (" please", " rox")
 
 
 def _duration(text: str) -> tuple[str, float]:
-    match = re.search(r"\\s+(?:for\\s+)?(\\d+(?:\\.\\d+)?)\\s*(?:s|sec|secs|second|seconds)\\s*$", text)
+    match = re.search(r"\s+(?:for\s+)?(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)\s*$", text)
     if not match:
         return text.strip(), 0.5
     return text[:match.start()].strip(), min(3.0, max(0.1, float(match.group(1))))
@@ -69,13 +69,13 @@ def _canonicalize(text: str) -> str:
             break
 
     # Common spoken variants are converted to one unambiguous command form.
-    phrase = re.sub(r"^(?:lift|raise) the (left|right|floor) arm$", r"raise \\1 arm", phrase)
-    phrase = re.sub(r"^(?:drop|lower) the (left|right|floor) arm$", r"lower \\1 arm", phrase)
-    phrase = re.sub(r"^move the (left|right|floor) arm up$", r"raise \\1 arm", phrase)
-    phrase = re.sub(r"^move the (left|right|floor) arm down$", r"lower \\1 arm", phrase)
-    phrase = re.sub(r"^move the (left|right|floor) arm out$", r"extend \\1 arm", phrase)
-    phrase = re.sub(r"^move the (left|right|floor) arm in$", r"retract \\1 arm", phrase)
-    phrase = re.sub(r"^(?:spin|rotate) the (?:upper body|top) (left|right)$", r"rotate turret \\1", phrase)
+    phrase = re.sub(r"^(?:lift|raise) the (left|right|floor) arm$", r"raise \1 arm", phrase)
+    phrase = re.sub(r"^(?:drop|lower) the (left|right|floor) arm$", r"lower \1 arm", phrase)
+    phrase = re.sub(r"^move the (left|right|floor) arm up$", r"raise \1 arm", phrase)
+    phrase = re.sub(r"^move the (left|right|floor) arm down$", r"lower \1 arm", phrase)
+    phrase = re.sub(r"^move the (left|right|floor) arm out$", r"extend \1 arm", phrase)
+    phrase = re.sub(r"^move the (left|right|floor) arm in$", r"retract \1 arm", phrase)
+    phrase = re.sub(r"^(?:spin|rotate) the (?:upper body|top) (left|right)$", r"rotate turret \1", phrase)
     return phrase
 
 
@@ -84,7 +84,7 @@ def parse_task(text: str) -> ParsedTask | None:
     normalized = " ".join(text.lower().strip().split())
     if not normalized:
         return None
-    parts = re.split(r"\\s+(?:and then|then|and)\\s+", normalized)
+    parts = re.split(r"\s+(?:and then|then|and)\s+", normalized)
     if not 1 <= len(parts) <= 6:
         return None
 
