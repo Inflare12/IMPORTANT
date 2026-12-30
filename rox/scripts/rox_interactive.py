@@ -189,20 +189,27 @@ class ROXInteractive:
             )
 
 
-def record_voice(model_path: str, seconds: float = 5.0) -> str:
+def voice_loop(agent: ROXInteractive, model_path: Path) -> None:
     try:
         import sounddevice as sd
         from vosk import KaldiRecognizer, Model
     except ImportError as exc:
-        raise RuntimeError("Voice input needs the optional speech packages, including sounddevice.") from exc
-    import json as json_module
+        raise RuntimeError("Voice mode requires the speech extra.") from exc
     sample_rate = 16000
-    print("[Listening for up to 5 seconds...]")
-    audio = sd.rec(int(seconds * sample_rate), samplerate=sample_rate, channels=1, dtype="int16")
-    sd.wait()
-    recognizer = KaldiRecognizer(Model(model_path), sample_rate)
-    recognizer.AcceptWaveform(audio.tobytes())
-    return str(json_module.loads(recognizer.FinalResult()).get("text", "")).strip()
+    recognizer = KaldiRecognizer(Model(str(model_path)), sample_rate)
+    agent.say("Voice control is ready. Speak naturally. Say shut down ROX to exit.")
+    with sd.RawInputStream(samplerate=sample_rate, blocksize=8000, dtype="int16", channels=1) as microphone:
+        while True:
+            data, overflowed = microphone.read(4000)
+            if overflowed:
+                print("[Audio warning] Microphone buffer overflow.")
+            if recognizer.AcceptWaveform(bytes(data)):
+                phrase = str(json.loads(recognizer.Result()).get("text", "")).strip()
+                if phrase:
+                    print("You: " + phrase)
+                    if phrase in {"shut down rox", "close rox", "exit rox", "quit"}:
+                        break
+                    agent.execute(phrase)
 
 
 def main() -> None:
@@ -213,7 +220,7 @@ def main() -> None:
     parser.add_argument("--vision-model", type=Path, default=None, help="YOLO weights file for virtual-camera object detection.")
     parser.add_argument("--no-ppo", action="store_true", help="Do not load a trained reach policy.")
     parser.add_argument("--tts", action="store_true", help="Enable local spoken replies (pyttsx3).")
-    parser.add_argument("--voice", action="store_true", help="Enable Vosk microphone input.")
+    parser.add_argument("--voice", action="store_true", help="Use continuous microphone input without typing.")
     parser.add_argument("--vosk-model", type=Path, default=None, help="Path to an unpacked Vosk model.")
     parser.add_argument("--ollama-model", default="qwen2.5:1.5b")
     parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
@@ -227,9 +234,12 @@ def main() -> None:
             port = int(probe.getsockname()[1])
 
     model = None
-    if not args.no_ppo and args.model.is_file():
+    if not args.no_ppo:
+        if not args.model.is_file():
+            parser.error("Trained PPO model not found: " + str(args.model.resolve()))
         from stable_baselines3 import PPO
         model = PPO.load(str(args.model))
+        print("Loaded latest PPO model: " + str(args.model.resolve()))
     vision = None
     if args.vision_model is not None:
         from rox.robotics.multimodal_backends import UltralyticsVisionBackend
@@ -244,16 +254,15 @@ def main() -> None:
     if args.tts:
         from rox.robotics.multimodal_backends import Pyttsx3SpeechOutputBackend
         agent.speaker = Pyttsx3SpeechOutputBackend()
-    if args.voice and args.vosk_model is None:
-        parser.error("--voice requires --vosk-model")
-    agent.say("Online in the Godot simulation. Type help to see available commands.")
     try:
-        while True:
-            typed = input("You (Enter=type, 'v'=voice, 'quit'=exit): ").strip()
-            if typed.lower() == "v" and args.voice:
-                typed = record_voice(str(args.vosk_model))
-                print(f"You said: {typed}")
-            agent.execute(typed)
+        if args.voice:
+            if args.vosk_model is None:
+                parser.error("--voice requires --vosk-model")
+            voice_loop(agent, args.vosk_model)
+        else:
+            agent.say("Use --voice for hands-free microphone control.")
+            while True:
+                agent.execute(input("You: "))
     except (EOFError, KeyboardInterrupt):
         agent.say("Shutting down the simulation session.")
     finally:
