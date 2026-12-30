@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import socket
 import time
 from pathlib import Path
 
@@ -32,6 +33,32 @@ class WallClockLimitCallback(BaseCallback):
         return True
 
 
+def allocate_ports(count: int, preferred: int) -> list[int]:
+    """Choose distinct free localhost ports, avoiding stale Godot workers."""
+    chosen: list[int] = []
+    reservations: list[socket.socket] = []
+    try:
+        for offset in range(count):
+            candidate = preferred + offset
+            probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                probe.bind(("127.0.0.1", candidate))
+            except OSError:
+                probe.close()
+                probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                probe.bind(("127.0.0.1", 0))
+                candidate = int(probe.getsockname()[1])
+            if candidate in chosen:
+                probe.close()
+                raise RuntimeError("Could not allocate distinct ROX worker ports.")
+            chosen.append(candidate)
+            reservations.append(probe)
+        return chosen
+    finally:
+        for probe in reservations:
+            probe.close()
+
+
 def make_environment(project: Path, godot: str, port: int):
     def create():
         return Monitor(GodotReachEnv(project, godot_binary=godot, port=port))
@@ -57,7 +84,9 @@ def main() -> None:
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     project = Path(__file__).resolve().parents[1] / "Training"
-    factories = [make_environment(project, args.godot, args.port + index) for index in range(args.envs)]
+    ports = allocate_ports(args.envs, args.port)
+    print(f"ROX worker bridge ports: {', '.join(map(str, ports))}", flush=True)
+    factories = [make_environment(project, args.godot, port) for port in ports]
     env = DummyVecEnv(factories) if args.envs == 1 else SubprocVecEnv(factories, start_method="spawn")
     checkpoint = CheckpointCallback(
         save_freq=max(args.envs, (max(10_000, min(50_000, args.steps // 4)) // args.envs)),
