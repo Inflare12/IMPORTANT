@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from rox.robotics.godot_env import GodotReachEnv
+from rox.robotics.task_planner import parse_task
 
 
 class ROXInteractive:
@@ -148,31 +149,18 @@ class ROXInteractive:
                 self.say(f"Reach task did not complete. Current distance: {result.get('distance_m', 0):.3f} metres.")
             return
 
-        directions = {
-            "move forward": (1.0, 0.0, 0.0),
-            "go forward": (1.0, 0.0, 0.0),
-            "move backward": (-1.0, 0.0, 0.0),
-            "go backward": (-1.0, 0.0, 0.0),
-            "move left": (0.0, -1.0, 0.0),
-            "move right": (0.0, 1.0, 0.0),
-            "turn left": (0.0, 0.0, -1.0),
-            "turn right": (0.0, 0.0, 1.0),
-        }
-        duration_match = re.fullmatch(
-            r"(move forward|go forward|move backward|go backward|move left|move right|turn left|turn right)\s+(\d+(?:\.\d+)?)\s*(?:s|seconds?)",
-            command,
-        )
-        duration = 0.5
-        if duration_match:
-            command = duration_match.group(1)
-            duration = min(5.0, max(0.05, float(duration_match.group(2))))
-        if command in directions:
-            forward, lateral, yaw = directions[command]
-            action = np.zeros(18, dtype=np.float32)
-            action[:3] = (forward, lateral, yaw)
-            self.advance(action, duration)
+        task = parse_task(command)
+        if task is not None:
+            completed = []
+            for step in task.steps:
+                self.advance(np.asarray(step.action, dtype=np.float32), step.seconds)
+                completed.append(step.phrase)
             latest = self.state().get("state", {})
-            self.say(f"Command applied in simulation. Base position: {latest.get('base_position', 'unavailable')}.")
+            position = latest.get("base_position", "unavailable")
+            self.say(
+                "Completed " + "; then ".join(completed)
+                + ". Current base position: " + str(position) + "."
+            )
             return
 
         if any(word in command for word in ("pick up", "grab", "deliver", "carry", "find", "look for")):
