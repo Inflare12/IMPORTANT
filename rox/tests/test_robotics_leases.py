@@ -74,3 +74,24 @@ def test_runtime_tick_stops_when_control_lease_expires():
     assert sink.stops == 1
     assert safety.state is SafetyState.DISARMED
     assert not leases.valid(lease.token)
+
+
+def test_estop_remains_latched_after_normal_stop():
+    sink = Sink()
+    safety = SafetySupervisor()
+    safety.arm(operator_confirmed=True)
+    controller = RobotController(sink, safety)
+    controller.emergency_stop("test")
+    controller.stop()
+    assert safety.state is SafetyState.ESTOP
+
+
+def test_lease_rejects_non_finite_duration():
+    leases = ControlLeaseManager()
+    for duration in (float("nan"), float("inf"), float("-inf")):
+        try:
+            leases.acquire("operator", ttl_s=duration)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Non-finite lease duration must be rejected")
