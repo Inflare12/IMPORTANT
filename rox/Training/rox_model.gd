@@ -150,6 +150,25 @@ func set_joint_angles(values: Array) -> void:
 		joint_angles[index] = clampf(float(values[index]), -JOINT_LIMITS[index], JOINT_LIMITS[index])
 	_apply_joint_angles()
 
+
+func apply_control_action(values: Array) -> void:
+	if values.size() != 18:
+		push_error("ROX expects 18 normalized control values.")
+		return
+	for value in values:
+		if not is_finite(float(value)):
+			push_error("ROX control values must be finite.")
+			return
+	chassis.position.x = clampf(chassis.position.x + float(values[0]) * 0.02, -2.5, 2.5)
+	chassis.position.z = clampf(chassis.position.z + float(values[1]) * 0.02, -2.5, 2.5)
+	chassis.rotation.y = wrapf(chassis.rotation.y + float(values[2]) * 0.025, -PI, PI)
+	var next_angles: Array = []
+	next_angles.append(clampf(joint_angles[0] + float(values[3]) * 1.8 * 0.05, -PI, PI))
+	for index in range(14):
+		var limit: float = JOINT_LIMITS[index + 1]
+		next_angles.append(clampf(joint_angles[index + 1] + float(values[index + 4]) * 1.8 * 0.05, -limit, limit))
+	set_joint_angles(next_angles)
+
 func get_joint_angles() -> Array:
 	var values: Array = []
 	for angle in joint_angles:
