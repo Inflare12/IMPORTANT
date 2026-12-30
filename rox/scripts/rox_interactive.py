@@ -31,8 +31,7 @@ class ROXInteractive:
         print(f"ROX: {message}")
         if self.speaker is not None:
             try:
-                self.speaker.say(message)
-                self.speaker.runAndWait()
+                self.speaker.speak(message)
             except Exception as exc:
                 print(f"[TTS warning] {exc}")
 
