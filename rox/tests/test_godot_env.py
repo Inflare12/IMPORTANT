@@ -41,7 +41,8 @@ def test_godot_training_project_live_bridge():
     env_b = GodotReachEnv(project, godot_binary=binary, port=5128)
     try:
         obs_a, _ = env_a.reset(seed=11)
-        obs_b, _ = env_b.reset(seed=12)
+        obs_b, _ = env_b.reset(seed=11)
+        assert np.allclose(obs_a, obs_b)
         assert obs_a.shape == (26,)
         assert obs_b.shape == (26,)
         next_obs, reward, terminated, truncated, info = env_a.step(np.zeros(14, dtype=np.float32))
