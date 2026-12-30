@@ -99,7 +99,7 @@ def test_godot_bridge_reuses_one_tcp_connection_for_multiple_requests():
                     "ok": True,
                     "payload": {"method": expected_method},
                 }
-                connection.sendall((json.dumps(response) + "\\n").encode("utf-8"))
+                connection.sendall((json.dumps(response) + "\n").encode("utf-8"))
             reader.close()
         listener.close()
 
