@@ -96,9 +96,9 @@ class GodotReachEnv(gym.Env):
             project,
             ignore=shutil.ignore_patterns(".godot", "*.tmp", "*.log"),
         )
-        command = [self.godot_binary, "--path", str(project), "--headless"]
+        command = [self.godot_binary, "--path", str(project)]
         if self.render_mode is None:
-            command.append("--disable-render-loop")
+            command.extend(["--headless", "--disable-render-loop"])
         command.extend(["--", f"--port={self.port}"])
         self._log_path = Path(self._workspace.name) / "godot.log"
         self._log_stream = self._log_path.open("w", encoding="utf-8")
