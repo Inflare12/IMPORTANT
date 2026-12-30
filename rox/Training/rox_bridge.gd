@@ -60,6 +60,11 @@ func _dispatch(method: String, params: Dictionary) -> Dictionary:
 		return {"error": "No active training scene."}
 	match method:
 		"observe": return {"scene": root.name, "state": _hook(root, "_rox_state"), "metrics": _hook(root, "_rox_metrics")}
+		"capture":
+			var frame := root.get_viewport().get_texture().get_image()
+			if frame == null or frame.is_empty():
+				return {"error": "Viewport frame is not available."}
+			return {"png_base64": Marshalls.raw_to_base64(frame.save_png_to_buffer()), "width": frame.get_width(), "height": frame.get_height()}
 		"state": return _hook(root, "_rox_state")
 		"metrics": return _hook(root, "_rox_metrics")
 		"reset": return _call_hook(root, "_rox_reset", [params])
