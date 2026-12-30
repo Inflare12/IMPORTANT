@@ -80,6 +80,8 @@ class GodotReachEnv(gym.Env):
         self._log_path: Path | None = None
         self._log_stream = None
         self._request_id = 0
+        self._connection: socket.socket | None = None
+        self._reader = None
         self._start_process()
         limits = {name: JointLimit(-1.0, 1.0) for name in _GodotCommandSink.JOINT_NAMES}
         safety = SafetySupervisor(limits, max_base_component=1.0, max_yaw_component=1.0)
@@ -134,11 +136,25 @@ class GodotReachEnv(gym.Env):
             "method": method,
             "params": params or {},
         }
-        with socket.create_connection(("127.0.0.1", self.port), timeout=3.0) as connection:
-            connection.sendall((json.dumps(request, allow_nan=False) + "\n").encode("utf-8"))
-            stream = connection.makefile("rb")
-            raw = stream.readline(1024 * 1024)
+        # Keep one TCP connection per worker. Opening a fresh socket for every
+        # simulation step can exhaust Windows ephemeral ports (WinError 10048)
+        # because rapid close/reconnect cycles leave many ports in TIME_WAIT.
+        try:
+            if self._connection is None:
+                self._connection = socket.create_connection(
+                    ("127.0.0.1", self.port), timeout=3.0
+                )
+                self._connection.settimeout(3.0)
+                self._reader = self._connection.makefile("rb")
+            self._connection.sendall(
+                (json.dumps(request, allow_nan=False) + "\n").encode("utf-8")
+            )
+            raw = self._reader.readline(1024 * 1024)
+        except (OSError, TimeoutError):
+            self._drop_connection()
+            raise
         if not raw:
+            self._drop_connection()
             raise ConnectionError("Godot training bridge closed without a response.")
         response = json.loads(raw.decode("utf-8"))
         if response.get("version") != 2 or response.get("id") != self._request_id:
@@ -146,6 +162,20 @@ class GodotReachEnv(gym.Env):
         if not response.get("ok"):
             raise RuntimeError(response.get("error") or "Godot training request failed.")
         return response.get("payload", {})
+
+    def _drop_connection(self) -> None:
+        reader, self._reader = self._reader, None
+        connection, self._connection = self._connection, None
+        if reader is not None:
+            try:
+                reader.close()
+            except OSError:
+                pass
+        if connection is not None:
+            try:
+                connection.close()
+            except OSError:
+                pass
 
     def capture_frame(self) -> bytes:
         """Return the current Godot viewport as PNG bytes."""
@@ -235,6 +265,7 @@ class GodotReachEnv(gym.Env):
         return None
 
     def close(self) -> None:
+        self._drop_connection()
         if self._recorder is not None and self._recorder.episode_id is not None:
             self._recorder.finish(outcome="aborted")
         if hasattr(self, "runtime"):
