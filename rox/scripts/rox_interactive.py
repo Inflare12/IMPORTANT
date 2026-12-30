@@ -20,6 +20,7 @@ import numpy as np
 
 from rox.robotics.godot_env import GodotReachEnv
 from rox.robotics.state_verification import motion_confirmed
+from rox.robotics.multimodal import describe_perception
 from rox.robotics.task_planner import parse_task
 
 
@@ -114,6 +115,29 @@ class ROXInteractive:
         if command in {"status", "where are you", "what are you doing", "report"}:
             self.say(json.dumps(state, ensure_ascii=False))
             return
+        if command in {"what objects can you see", "list visible objects", "what is in front of you"}:
+            target = None
+        elif command.startswith("is there a ") or command.startswith("do you see a ") or command.startswith("find a "):
+            prefix = next(p for p in ("is there a ", "do you see a ", "find a ") if command.startswith(p))
+            target = command[len(prefix):].strip(" .,!?:") or None
+        else:
+            target = None
+        if command in {"what objects can you see", "list visible objects", "what is in front of you"} or command.startswith(("is there a ", "do you see a ", "find a ")):
+            if self.vision is None:
+                self.say("Object detection is not configured. Start with --vision-model and a compatible YOLO weights file.")
+                return
+            if not target and command.startswith(("is there a ", "do you see a ", "find a ")):
+                self.say("Tell me the object name to check.")
+                return
+            try:
+                from PIL import Image
+                frame = np.asarray(Image.open(io.BytesIO(self.env.capture_frame())).convert("RGB"))
+                perception = self.vision.detect(frame)
+                self.say(describe_perception(perception, target=target))
+            except Exception as exc:
+                self.say(f"Camera perception failed: {exc}")
+            return
+
         if command in {"what do you see", "look around", "describe the scene"}:
             if self.vision is None:
                 self.say("My virtual camera is present, but object detection is not configured. Start me with --vision-model and a compatible YOLO weights file.")
