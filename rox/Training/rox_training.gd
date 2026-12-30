@@ -90,14 +90,10 @@ func _rox_command(params: Dictionary) -> Dictionary:
 func _rox_step() -> Dictionary:
 	if terminated:
 		return {"error": "Episode is terminated; reset before stepping."}
-	chassis.position.x = clampf(chassis.position.x + action[0] * 0.02, -2.5, 2.5)
-	chassis.position.z = clampf(chassis.position.z + action[1] * 0.02, -2.5, 2.5)
-	chassis.rotation.y = wrapf(chassis.rotation.y + action[2] * 0.025, -PI, PI)
-	joint_angles[0] = clampf(joint_angles[0] + action[3] * ACTION_RATE * 0.05, -PI, PI)
-	for index in range(14):
-		var limit: float = JOINT_LIMITS[index + 1]
-		joint_angles[index + 1] = clampf(joint_angles[index + 1] + action[index + 4] * ACTION_RATE * 0.05, -limit, limit)
-	_apply_joint_angles()
+	var control_values: Array = []
+	for value in action:
+		control_values.append(value)
+	apply_control_action(control_values)
 	episode_steps += 1
 	var distance := _active_distance()
 	var reward := (last_distance - distance) * 8.0 - 0.002
