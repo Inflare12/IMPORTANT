@@ -1,4 +1,7 @@
 from pathlib import Path
+import json
+import socket
+import threading
 
 import pytest
 
@@ -74,5 +77,21 @@ def test_account_usage_and_entitlements(tmp_path: Path):
 
 
 def test_bridge_rejects_wrong_protocol():
-    bridge = JsonLineBridge()
-    assert bridge.PROTOCOL_VERSION == 1
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    port = listener.getsockname()[1]
+
+    def serve():
+        conn, _ = listener.accept()
+        with conn:
+            conn.recv(65536)
+            conn.sendall((json.dumps({"version": 1, "ok": True, "payload": {}}) + "\\n").encode())
+        listener.close()
+
+    worker = threading.Thread(target=serve, daemon=True)
+    worker.start()
+    response = JsonLineBridge(port=port, timeout=1).request("health")
+    worker.join(timeout=1)
+    assert not response.ok
+    assert response.error == "Bridge protocol version mismatch."
