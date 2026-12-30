@@ -53,7 +53,9 @@ def test_runtime_requires_lease_and_stops_on_release():
     else:
         raise AssertionError("Command without a lease must be rejected")
     assert sink.stops == 1
+    assert safety.state is SafetyState.DISARMED
 
+    runtime.arm(operator_confirmed=True)
     lease = runtime.acquire_control("teleop")
     assert runtime.command(lease.token, command) == {"accepted": True}
     assert runtime.release_control(lease.token)
