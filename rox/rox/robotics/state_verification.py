@@ -19,8 +19,16 @@ def motion_confirmed(
     """
     if tolerance < 0 or not math.isfinite(tolerance):
         raise ValueError("tolerance must be a finite non-negative number")
-    active = [index for index, value in enumerate(action) if float(value) != 0.0]
-    if len(action) != 18 or len(active) != 1:
+    if len(action) != 18:
+        return False
+    try:
+        values = [float(value) for value in action]
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if not all(math.isfinite(value) for value in values):
+        return False
+    active = [index for index, value in enumerate(values) if value != 0.0]
+    if len(active) != 1:
         return False
     index = active[0]
     try:
