@@ -21,16 +21,16 @@ func _process(_delta: float) -> void:
             continue
         if peer.get_available_bytes() <= 0:
             continue
-        var buffered := str(peer_buffers.get(peer, "")) + peer.get_utf8_string(peer.get_available_bytes())
+        var buffered: String = str(peer_buffers.get(peer, "")) + peer.get_utf8_string(peer.get_available_bytes())
         if buffered.length() > 1048576:
             peer_buffers.erase(peer)
             peer.disconnect_from_host()
             continue
         while true:
-            var newline := buffered.find("\n")
+            var newline: int = buffered.find("\n")
             if newline < 0:
                 break
-            var raw := buffered.substr(0, newline)
+            var raw: String = buffered.substr(0, newline)
             buffered = buffered.substr(newline + 1)
             if not raw.strip_edges().is_empty():
                 _handle(peer, raw)
