@@ -1,0 +1,225 @@
+from __future__ import annotations
+
+"""Interactive text/voice console for the ROX Godot training world.
+
+This is a simulation-only interface. It can inspect the training scene, issue
+simple base commands, and run a saved PPO reach policy. It does not claim
+object grasping, delivery, or camera-based recognition.
+"""
+import argparse
+import json
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+
+from rox.robotics.godot_env import GodotReachEnv
+
+
+class ROXInteractive:
+    def __init__(self, env: GodotReachEnv, *, model=None, ollama_url: str, ollama_model: str):
+        self.env = env
+        self.model = model
+        self.ollama_url = ollama_url.rstrip("/")
+        self.ollama_model = ollama_model
+        self.observation, _ = env.reset()
+        self.speaker = None
+
+    def say(self, message: str) -> None:
+        print(f"ROX: {message}")
+        if self.speaker is not None:
+            try:
+                self.speaker.say(message)
+                self.speaker.runAndWait()
+            except Exception as exc:
+                print(f"[TTS warning] {exc}")
+
+    def state(self) -> dict:
+        return self.env._request("observe")
+
+    def ask_local_model(self, question: str, state: dict) -> str | None:
+        prompt = (
+            "You are ROX, a robot inside a Godot simulation. Answer clearly and briefly. "
+            "Use only the supplied simulator state as facts. Do not claim to see objects, "
+            "move, pick up, or deliver anything unless the state proves it. "
+            "If asked to perform an unsupported action, say it is not implemented.\n"
+            f"Simulator state: {json.dumps(state, ensure_ascii=False)}\n"
+            f"User: {question}"
+        )
+        payload = json.dumps({
+            "model": self.ollama_model,
+            "stream": False,
+            "messages": [{"role": "user", "content": prompt}],
+        }).encode("utf-8")
+        request = urllib.request.Request(
+            self.ollama_url + "/api/chat",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            return str(result.get("message", {}).get("content", "")).strip() or None
+        except (OSError, urllib.error.URLError, TimeoutError, ValueError):
+            return None
+
+    def advance(self, action: np.ndarray, seconds: float = 0.5) -> dict:
+        steps = max(1, min(100, round(seconds * 20)))
+        result = {}
+        for _ in range(steps):
+            self.observation, reward, terminated, truncated, info = self.env.step(action)
+            result = {"reward": reward, "terminated": terminated, "truncated": truncated, **info}
+            if terminated or truncated:
+                break
+        return result
+
+    def execute(self, text: str) -> None:
+        command = " ".join(text.lower().strip().split())
+        if not command:
+            return
+        state = self.state()
+        if command in {"quit", "exit"}:
+            raise EOFError
+        if command in {"help", "what can you do"}:
+            self.say(
+                "I can report my simulator state, move the base briefly, turn, stop, "
+                "and attempt the trained reach-target task if a PPO model is loaded. "
+                "Grasping, delivery, and live camera understanding are not implemented yet."
+            )
+            return
+        if command in {"status", "where are you", "what are you doing", "report"}:
+            self.say(json.dumps(state, ensure_ascii=False))
+            return
+        if command in {"stop", "halt", "freeze"}:
+            self.advance(np.zeros(18, dtype=np.float32), 0.1)
+            self.say("Stopped.")
+            return
+        if command in {"reach target", "reach the target", "touch target", "complete reach task"}:
+            if self.model is None:
+                self.say("I need a saved PPO reach model first. Train ROX and pass its model path.")
+                return
+            self.say("Starting the trained reach-target policy.")
+            deadline = time.monotonic() + 60.0
+            result = {}
+            while time.monotonic() < deadline:
+                action, _ = self.model.predict(self.observation, deterministic=True)
+                result = self.advance(np.asarray(action, dtype=np.float32), 0.05)
+                if result.get("terminated") or result.get("truncated"):
+                    break
+            if result.get("terminated"):
+                self.say(f"Reach task completed. Final distance: {result.get('distance_m', 0):.3f} metres.")
+            else:
+                self.say(f"Reach task did not complete. Current distance: {result.get('distance_m', 0):.3f} metres.")
+            return
+
+        directions = {
+            "move forward": (1.0, 0.0, 0.0),
+            "go forward": (1.0, 0.0, 0.0),
+            "move backward": (-1.0, 0.0, 0.0),
+            "go backward": (-1.0, 0.0, 0.0),
+            "move left": (0.0, -1.0, 0.0),
+            "move right": (0.0, 1.0, 0.0),
+            "turn left": (0.0, 0.0, -1.0),
+            "turn right": (0.0, 0.0, 1.0),
+        }
+        if command in directions or command.startswith("move forward ") or command.startswith("move backward "):
+            duration = 0.5
+            for suffix in (" seconds", " second", "s"):
+                if command.endswith(suffix):
+                    raw = command.rsplit(" ", 1)[-1].removesuffix(suffix)
+                    try:
+                        duration = float(raw)
+                        command = command[: -len(suffix)].rsplit(" ", 1)[0]
+                    except ValueError:
+                        pass
+                    break
+            if command not in directions:
+                self.say("Please use a simple command such as 'move forward' or 'turn left'.")
+                return
+            forward, lateral, yaw = directions[command]
+            action = np.zeros(18, dtype=np.float32)
+            action[:3] = (forward, lateral, yaw)
+            result = self.advance(action, duration)
+            self.say(f"Command applied in simulation. Base position: {state.get('state', {}).get('base_position', 'unavailable')}.")
+            return
+
+        if any(word in command for word in ("pick up", "grab", "deliver", "carry", "find", "look for")):
+            self.say("That task needs working object perception and grasp/navigation systems. Those are not connected to this simulator yet.")
+            return
+
+        answer = self.ask_local_model(text, state)
+        if answer:
+            self.say(answer)
+        else:
+            self.say(
+                "I can answer questions about my current simulator status. For general conversation, "
+                "start Ollama locally and make sure the selected model is installed."
+            )
+
+
+def record_voice(model_path: str, seconds: float = 5.0) -> str:
+    try:
+        import sounddevice as sd
+        from vosk import KaldiRecognizer, Model
+    except ImportError as exc:
+        raise RuntimeError("Voice input needs the optional speech packages, including sounddevice.") from exc
+    import json as json_module
+    sample_rate = 16000
+    print("[Listening for up to 5 seconds...]")
+    audio = sd.rec(int(seconds * sample_rate), samplerate=sample_rate, channels=1, dtype="int16")
+    sd.wait()
+    recognizer = KaldiRecognizer(Model(model_path), sample_rate)
+    recognizer.AcceptWaveform(audio.tobytes())
+    return str(json_module.loads(recognizer.FinalResult()).get("text", "")).strip()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Talk to ROX and command its Godot simulation.")
+    parser.add_argument("--godot", required=True, help="Full path to Godot 4.6 executable.")
+    parser.add_argument("--port", type=int, default=0, help="Bridge port; 0 selects a free port.")
+    parser.add_argument("--model", type=Path, default=Path(".rox/models/rox_reach_ppo.zip"))
+    parser.add_argument("--no-ppo", action="store_true", help="Do not load a trained reach policy.")
+    parser.add_argument("--tts", action="store_true", help="Enable local spoken replies (pyttsx3).")
+    parser.add_argument("--voice", action="store_true", help="Enable Vosk microphone input.")
+    parser.add_argument("--vosk-model", type=Path, default=None, help="Path to an unpacked Vosk model.")
+    parser.add_argument("--ollama-model", default="qwen2.5:1.5b")
+    parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
+    args = parser.parse_args()
+
+    port = args.port
+    if port == 0:
+        import socket
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = int(probe.getsockname()[1])
+
+    model = None
+    if not args.no_ppo and args.model.is_file():
+        from stable_baselines3 import PPO
+        model = PPO.load(str(args.model))
+    env = GodotReachEnv(Path(__file__).resolve().parents[1] / "Training", godot_binary=args.godot, port=port)
+    agent = ROXInteractive(env, model=model, ollama_url=args.ollama_url, ollama_model=args.ollama_model)
+    if args.tts:
+        from rox.robotics.multimodal_backends import Pyttsx3SpeechOutputBackend
+        agent.speaker = Pyttsx3SpeechOutputBackend()
+    if args.voice and args.vosk_model is None:
+        parser.error("--voice requires --vosk-model")
+    agent.say("Online in the Godot simulation. Type help to see available commands.")
+    try:
+        while True:
+            typed = input("You (Enter=type, 'v'=voice, 'quit'=exit): ").strip()
+            if typed.lower() == "v" and args.voice:
+                typed = record_voice(str(args.vosk_model))
+                print(f"You said: {typed}")
+            agent.execute(typed)
+    except (EOFError, KeyboardInterrupt):
+        agent.say("Shutting down the simulation session.")
+    finally:
+        env.close()
+
+
+if __name__ == "__main__":
+    main()
