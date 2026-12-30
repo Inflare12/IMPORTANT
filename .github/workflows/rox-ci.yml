@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: rox-ci-\${{ github.ref }}
+  group: rox-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
