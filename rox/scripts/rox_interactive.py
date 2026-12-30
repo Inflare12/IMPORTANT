@@ -158,23 +158,8 @@ class ROXInteractive:
                     self.advance(np.asarray(step.action, dtype=np.float32), step.seconds)
                     after = self.state().get("state", {})
                     executed.append(step.phrase)
-                    action_index = next((i for i, value in enumerate(step.action) if value != 0.0), None)
-                    changed = False
-                    if action_index == 2:
-                        if "base_yaw" in before and "base_yaw" in after:
-                            changed = abs(float(after["base_yaw"]) - float(before["base_yaw"])) > 1e-5
-                    elif action_index is not None and action_index < 2:
-                        old = before.get("base_position", [])
-                        new = after.get("base_position", [])
-                        if len(old) == 3 and len(new) == 3:
-                            axis = 0 if action_index == 0 else 2
-                            changed = abs(float(new[axis]) - float(old[axis])) > 1e-5
-                    elif action_index is not None:
-                        old = before.get("joint_angles", [])
-                        new = after.get("joint_angles", [])
-                        joint_index = action_index - 3
-                        if len(old) > joint_index and len(new) > joint_index:
-                            changed = abs(float(new[joint_index]) - float(old[joint_index])) > 1e-5
+                    from rox.robotics.state_verification import motion_confirmed
+                    changed = motion_confirmed(before, after, step.action)
                     verified.append(changed)
                     if not changed:
                         raise RuntimeError(f"Simulator state did not confirm: {step.phrase}")
