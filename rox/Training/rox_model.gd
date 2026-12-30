@@ -151,6 +151,40 @@ func set_joint_angles(values: Array) -> void:
 	_apply_joint_angles()
 
 
+func _rox_command(params: Dictionary) -> Dictionary:
+	var command_params: Dictionary = params.get("params", params)
+	var values = command_params.get("actions", [])
+	if not (values is Array) or values.size() != 18:
+		return {"error": "ROX command requires 18 normalized control values."}
+	for value in values:
+		if not is_finite(float(value)):
+			return {"error": "ROX command values must be finite."}
+	apply_control_action(values)
+	return {"accepted": true, "joint_angles": get_joint_angles()}
+
+func _rox_reset(_options: Dictionary = {}) -> Dictionary:
+	chassis.position = Vector3.ZERO
+	chassis.rotation = Vector3.ZERO
+	joint_angles.fill(0.0)
+	joint_angles[12] = -0.7
+	joint_angles[13] = 1.2
+	joint_angles[14] = -0.5
+	_apply_joint_angles()
+	return _rox_state()
+
+func _rox_step() -> Dictionary:
+	return {"state": _rox_state()}
+
+func _rox_state() -> Dictionary:
+	return {
+		"base_position": [chassis.position.x, chassis.position.y, chassis.position.z],
+		"base_yaw": chassis.rotation.y,
+		"joint_angles": get_joint_angles()
+	}
+
+func _rox_metrics() -> Dictionary:
+	return {"joint_count": 15.0, "arm_count": 3.0, "base_x_m": chassis.position.x, "base_z_m": chassis.position.z}
+
 func apply_control_action(values: Array) -> void:
 	if values.size() != 18:
 		push_error("ROX expects 18 normalized control values.")
