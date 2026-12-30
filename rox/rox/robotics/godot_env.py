@@ -42,6 +42,7 @@ class GodotReachEnv(gym.Env):
         self.render_mode = render_mode
         self.dataset_root = Path(dataset_root).expanduser().resolve() if dataset_root is not None else None
         self._recorder = None
+        self._last_observation: np.ndarray | None = None
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
         self.observation_space = spaces.Box(low=-1.0, high=1.0, shape=(5,), dtype=np.float32)
         self._workspace: tempfile.TemporaryDirectory[str] | None = None
@@ -119,6 +120,7 @@ class GodotReachEnv(gym.Env):
             self._recorder.finish(outcome="aborted")
         payload = self._request("reset", options or {})
         observation = self._observation(payload)
+        self._last_observation = observation.copy()
         if self.dataset_root is not None:
             from rox.robotics.episodes import EpisodeRecorder
             if self._recorder is None:
@@ -136,6 +138,7 @@ class GodotReachEnv(gym.Env):
         if values.shape != (2,) or not np.all(np.isfinite(values)):
             raise ValueError("ROX reach action must contain two finite values.")
         values = np.clip(values, -1.0, 1.0)
+        previous_observation = self._last_observation.copy() if self._last_observation is not None else None
         self._request("robot.command", {"params": {"shoulder": float(values[0]), "elbow": float(values[1])}})
         payload = self._request("step")
         observation = self._observation(payload)
@@ -149,12 +152,13 @@ class GodotReachEnv(gym.Env):
         }
         if self._recorder is not None and self._recorder.episode_id is not None:
             self._recorder.record(
-                observation={"vector": observation.tolist()},
+                observation={"vector": previous_observation.tolist() if previous_observation is not None else []},
                 action={"joint_velocity": values.tolist()},
                 success=terminated,
             )
             if terminated or truncated:
                 self._recorder.finish(outcome="success" if terminated else "unknown")
+        self._last_observation = observation.copy()
         return observation, reward, terminated, truncated, info
 
     def render(self):
