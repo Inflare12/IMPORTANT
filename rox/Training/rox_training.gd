@@ -170,7 +170,9 @@ func _add_cylinder(parent: Node3D, node_name: String, radius: float, height: flo
 	node.material_override = material
 	parent.add_child(node)
 
-func _rox_reset() -> Dictionary:
+func _rox_reset(options: Dictionary = {}) -> Dictionary:
+	if options.has("seed"):
+		seed(int(options["seed"]))
 	joint_angles = PackedFloat32Array()
 	action = PackedFloat32Array()
 	for index in range(JOINT_COUNT):
@@ -190,7 +192,7 @@ func _rox_command(params: Dictionary) -> Dictionary:
 	if terminated:
 		return {"error": "Episode is terminated; reset before sending actions."}
 	var values = params.get("actions", [])
-	if not values is Array or values.size() != JOINT_COUNT:
+	if not (values is Array) or values.size() != JOINT_COUNT:
 		return {"error": "Expected exactly 14 joint actions."}
 	for index in range(JOINT_COUNT):
 		var value := float(values[index])
