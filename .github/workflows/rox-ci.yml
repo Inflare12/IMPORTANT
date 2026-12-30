@@ -45,7 +45,7 @@ jobs:
           unzip -q /tmp/godot.zip -d /tmp/godot
           chmod +x /tmp/godot/Godot_v4.6-stable_linux.x86_64
           echo "ROX_GODOT_BIN=/tmp/godot/Godot_v4.6-stable_linux.x86_64" >> "$GITHUB_ENV"
-      - run: python -m compileall -q rox
+      - run: python -m compileall -q rox scripts
       - name: Validate main ROX scene
         run: /tmp/godot/Godot_v4.6-stable_linux.x86_64 --headless --path . --quit-after 2
       - name: Validate training scene and live bridge
