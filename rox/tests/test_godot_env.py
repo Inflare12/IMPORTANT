@@ -57,7 +57,7 @@ def test_godot_training_project_live_bridge():
         assert obs_a.shape == (30,)
         assert obs_b.shape == (30,)
         next_obs, reward, terminated, truncated, info = env_a.step(np.zeros(18, dtype=np.float32))
-        assert next_obs.shape == (26,)
+        assert next_obs.shape == (30,)
         assert np.isfinite(reward)
         assert isinstance(terminated, bool)
         assert isinstance(truncated, bool)
