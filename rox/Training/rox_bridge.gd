@@ -1,0 +1,64 @@
+extends Node
+## Localhost-only, newline-delimited JSON bridge for the isolated ROX training project.
+const PORT := 5127
+var server := TCPServer.new()
+var peers: Array[StreamPeerTCP] = []
+
+func _ready() -> void:
+	var port := int(ProjectSettings.get_setting("rox/bridge_port", PORT))
+	if server.listen(port) != OK:
+		push_error("ROX bridge could not listen on port %d" % port)
+
+func _process(_delta: float) -> void:
+	if server.is_connection_available():
+		peers.append(server.take_connection())
+	for peer in peers.duplicate():
+		peer.poll()
+		if peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+			peers.erase(peer)
+			continue
+		if peer.get_available_bytes() <= 0:
+			continue
+		for raw in peer.get_utf8_string(peer.get_available_bytes()).split("\n", false):
+			if not raw.strip_edges().is_empty():
+				_handle(peer, raw)
+
+func _handle(peer: StreamPeerTCP, raw: String) -> void:
+	var parsed = JSON.parse_string(raw)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		_reply(peer, 0, false, {}, "Invalid JSON object")
+		return
+	if int(parsed.get("version", 0)) != 2:
+		_reply(peer, parsed.get("id", 0), false, {}, "Unsupported protocol version")
+		return
+	var id = parsed.get("id", 0)
+	var result := _dispatch(str(parsed.get("method", "")), parsed.get("params", {}))
+	_reply(peer, id, not result.has("error"), result if not result.has("error") else {}, str(result.get("error", "")))
+
+func _reply(peer: StreamPeerTCP, id, ok: bool, payload: Dictionary, error: String) -> void:
+	peer.put_utf8_string(JSON.stringify({"version": 2, "id": id, "ok": ok, "payload": payload, "error": error}) + "\n")
+
+func _dispatch(method: String, params: Dictionary) -> Dictionary:
+	var root := get_tree().current_scene
+	if root == null:
+		return {"error": "No active training scene."}
+	match method:
+		"observe": return {"scene": root.name, "state": _hook(root, "_rox_state"), "metrics": _hook(root, "_rox_metrics")}
+		"state": return _hook(root, "_rox_state")
+		"metrics": return _hook(root, "_rox_metrics")
+		"reset": return _hook(root, "_rox_reset")
+		"step": return _hook(root, "_rox_step")
+		"robot.command": return _call_hook(root, "_rox_command", [params.get("params", params)])
+		_: return {"error": "Unsupported bridge method: " + method}
+
+func _hook(root: Node, method: String) -> Dictionary:
+	if not root.has_method(method):
+		return {"error": "Training scene does not implement " + method}
+	var result = root.call(method)
+	return result if typeof(result) == TYPE_DICTIONARY else {"result": result}
+
+func _call_hook(root: Node, method: String, args: Array) -> Dictionary:
+	if not root.has_method(method):
+		return {"error": "Training scene does not implement " + method}
+	var result = root.callv(method, args)
+	return result if typeof(result) == TYPE_DICTIONARY else {"result": result}
