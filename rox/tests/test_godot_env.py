@@ -6,7 +6,11 @@ import pytest
 
 gym = pytest.importorskip("gymnasium")
 
-from rox.robotics.godot_env import GodotReachEnv
+from rox.robotics.contracts import JointLimit
+from rox.robotics.controller import RobotController
+from rox.robotics.godot_env import GodotReachEnv, _GodotCommandSink
+from rox.robotics.runtime import RobotRuntime
+from rox.robotics.safety import SafetySupervisor
 
 
 def test_godot_reach_observation_validation():
@@ -24,8 +28,15 @@ def test_godot_reach_action_validation_without_launching_process():
     env._request = lambda method, params=None: {"accepted": True} if method == "robot.command" else {
         "observation": [0] * 30, "reward": 0.0, "terminated": False, "truncated": False
     }
+    sink = _GodotCommandSink(env._request)
+    limits = {name: JointLimit(-1.0, 1.0) for name in sink.JOINT_NAMES}
+    env.controller = RobotController(sink, SafetySupervisor(limits, max_base_component=1.0, max_yaw_component=1.0))
+    env.runtime = RobotRuntime(env.controller)
+    env.runtime.arm(operator_confirmed=True)
+    env._lease = env.runtime.acquire_control("test", ttl_s=2.0)
     obs, reward, terminated, truncated, info = env.step(np.zeros(18, dtype=np.float32))
     assert obs.shape == (30,)
+    env.runtime.release_control(env._lease.token)
     assert reward == 0.0
     assert not terminated and not truncated
     with pytest.raises(ValueError):
