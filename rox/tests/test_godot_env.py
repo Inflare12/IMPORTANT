@@ -10,22 +10,22 @@ from rox.robotics.godot_env import GodotReachEnv
 
 
 def test_godot_reach_observation_validation():
-    observation = GodotReachEnv._observation({"observation": [0, 0.1, -0.2, 0.3, 0.4]})
-    assert observation.shape == (5,)
+    observation = GodotReachEnv._observation({"observation": Array(26).fill(0.1)})
+    assert observation.shape == (26,)
     assert observation.dtype == np.float32
     with pytest.raises(ValueError):
         GodotReachEnv._observation({"observation": [0, 1]})
     with pytest.raises(ValueError):
-        GodotReachEnv._observation({"observation": [0, 0, 0, float("nan"), 0]})
+        GodotReachEnv._observation({"observation": [0, 0, 0, 0, float("nan")] + [0] * 21})
 
 
 def test_godot_reach_action_validation_without_launching_process():
     env = object.__new__(GodotReachEnv)
     env._request = lambda method, params=None: {"accepted": True} if method == "robot.command" else {
-        "observation": [0, 0, 0, 0, 0], "reward": 0.0, "terminated": False, "truncated": False
+        "observation": [0] * 26, "reward": 0.0, "terminated": False, "truncated": False
     }
-    obs, reward, terminated, truncated, info = env.step(np.array([0.2, -0.1], dtype=np.float32))
-    assert obs.shape == (5,)
+    obs, reward, terminated, truncated, info = env.step(np.zeros(14, dtype=np.float32))
+    assert obs.shape == (26,)
     assert reward == 0.0
     assert not terminated and not truncated
     with pytest.raises(ValueError):
@@ -45,7 +45,7 @@ def test_godot_training_project_live_bridge():
         assert obs_a.shape == (5,)
         assert obs_b.shape == (5,)
         next_obs, reward, terminated, truncated, info = env_a.step(np.array([0.5, -0.25], dtype=np.float32))
-        assert next_obs.shape == (5,)
+        assert next_obs.shape == (26,)
         assert np.isfinite(reward)
         assert isinstance(terminated, bool)
         assert isinstance(truncated, bool)
