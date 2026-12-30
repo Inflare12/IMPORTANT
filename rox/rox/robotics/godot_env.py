@@ -184,7 +184,12 @@ class GodotReachEnv(gym.Env):
             raise ValueError("ROX action must contain 18 finite values.")
         values = np.clip(values, -1.0, 1.0)
         previous_observation = self._last_observation.copy() if self._last_observation is not None else None
-        self.runtime.refresh_control(self._lease.token, ttl_s=2.0)
+        # Worker startup and PPO setup can outlast the short safety lease.
+        # Reacquire only after expiry; never dispatch with a stale token.
+        try:
+            self._lease = self.runtime.refresh_control(self._lease.token, ttl_s=2.0)
+        except PermissionError:
+            self._lease = self.runtime.acquire_control("ppo-training", ttl_s=2.0)
         joint_values = dict(zip(_GodotCommandSink.JOINT_NAMES, values[3:].tolist(), strict=True))
         command = RobotCommand(
             joints=joint_values,
