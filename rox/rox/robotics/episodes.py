@@ -136,7 +136,7 @@ def audit_episode(path: Path) -> dict[str, Any]:
                     count += 1
                 except (ValueError, TypeError, KeyError, json.JSONDecodeError):
                     issues.append(f"Invalid frame at line {line_number}.")
-        if metadata.get("frame_count") != count:
+        if metadata.get("frame_count") is not None and metadata.get("frame_count") != count:
             issues.append("Metadata frame count does not match recorded frames.")
         return {"valid": not issues and count > 0, "frames": count, "issues": issues}
     except (OSError, json.JSONDecodeError) as exc:
