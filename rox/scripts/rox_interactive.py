@@ -151,23 +151,45 @@ class ROXInteractive:
         task = parse_task(command)
         if task is not None:
             executed = []
+            verified = []
             try:
                 for step in task.steps:
+                    before = self.state().get("state", {})
                     self.advance(np.asarray(step.action, dtype=np.float32), step.seconds)
+                    after = self.state().get("state", {})
                     executed.append(step.phrase)
+                    action_index = next((i for i, value in enumerate(step.action) if value != 0.0), None)
+                    changed = False
+                    if action_index is not None and action_index < 3:
+                        old = before.get("base_position", [])
+                        new = after.get("base_position", [])
+                        if len(old) == 3 and len(new) == 3:
+                            axis = (0, 2, 0)[action_index]
+                            changed = abs(float(new[axis]) - float(old[axis])) > 1e-5
+                        elif action_index == 2 and "base_yaw" in before and "base_yaw" in after:
+                            changed = abs(float(after["base_yaw"]) - float(before["base_yaw"])) > 1e-5
+                    elif action_index is not None:
+                        old = before.get("joint_angles", [])
+                        new = after.get("joint_angles", [])
+                        joint_index = action_index - 3
+                        if len(old) > joint_index and len(new) > joint_index:
+                            changed = abs(float(new[joint_index]) - float(old[joint_index])) > 1e-5
+                    verified.append(changed)
+                    if not changed:
+                        raise RuntimeError(f"Simulator state did not confirm: {step.phrase}")
             except Exception as exc:
                 try:
                     self.advance(np.zeros(18, dtype=np.float32), 0.1)
                 except Exception:
                     pass
-                self.say(f"Motion sequence stopped after {len(executed)} step(s): {exc}")
+                self.say(f"Stopped after {len(executed)} step(s). State verification failed: {exc}")
                 return
             latest = self.state().get("state", {})
-            position = latest.get("base_position", "unavailable")
             self.say(
-                "Issued motion commands: " + "; then ".join(executed)
-                + ". Current base position: " + str(position)
-                + ". This confirms command execution, not object-task success."
+                "Simulator confirmed state changes for " + str(len(verified)) + " command(s): "
+                + "; then ".join(executed)
+                + ". Base position: " + str(latest.get("base_position", "unavailable"))
+                + ". This verifies movement only, not object pickup or delivery."
             )
             return
 
