@@ -13,7 +13,7 @@ The scene is intentionally separate from `Environments_Worlds/world.tscn`. This 
 From the `rox/` directory, create and activate a Python virtual environment, then run:
 
 ```powershell
-python -m pip install -e ".[training,rl]"
+python -m pip install -e ".[training,rl,vision,speech]"
 ```
 
 Install Godot 4.6 and ensure `godot --version` works, or pass the executable with `--godot`.
@@ -34,21 +34,29 @@ python scripts/evaluate_rox_policy.py --model .rox/models/rox_reach_ppo.zip --ep
 
 The evaluation report includes success rate, steps, final target distance, and reward for each episode.
 
+## Vision dataset, detector, and visual PPO training
+
+The vision pipeline has three distinct stages. First, Godot's rendered camera produces PNG images. The simulator's calibrated target projection is used **only to create YOLO training labels**; it is not passed to the detector at inference time. Second, YOLO is trained from those local images. Third, PPO is trained with a six-value observation derived only from live YOLO detections (normalized target centre, box size, confidence, and presence). The PPO reward still uses Godot's privileged reach-distance feedback; this is a simulation training signal, not a sensor observation.
+
+Use a Godot GUI executable for camera data generation and visual-policy training. A headless Godot process cannot provide the rendered camera frames required by this pipeline.
+
+```powershell
+python scripts/generate_vision_dataset.py --godot "C:\Path\To\Godot_v4.8-stable_win64.exe" --samples 300
+python scripts/train_vision.py --data ".rox/datasets/rox_target/dataset.yaml" --weights ".rox/models/yolov8n.pt" --minutes 10
+python scripts/train_visual_policy.py --godot "C:\Path\To\Godot_v4.8-stable_win64.exe" --vision-model ".rox/runs/vision/rox_target/weights/best.pt" --minutes 10
+```
+
+The `--weights` argument must point to an existing local YOLO base model; the scripts do not silently download weights. If the dataset generator reports too few positive labels, inspect the Godot camera framing and increase `--samples`. Training output paths are printed by the scripts; use the exact `best.pt` path printed by YOLO for the visual-policy stage.
+
 ## Interactive voice and vision session
 
-Install the optional local backends:
+Start the simulator with local Vosk, trained YOLO weights, the visual PPO policy, and an installed local Ollama model:
 
 ```powershell
-python -m pip install -e ".[speech,vision,rl]"
+python scripts/rox_interactive.py --godot "C:\Path\To\Godot_v4.8-stable_win64.exe" --model ".rox/models/rox_visual_ppo.zip" --voice --no-wake-word --tts --vosk-model ".rox/models/vosk-model-small-en-us-0.15" --vision-model ".rox/runs/vision/rox_target/weights/best.pt" --ollama-model "qwen2.5:1.5b"
 ```
 
-Start the simulator with a local Vosk model, local YOLO `.pt` weights, and a local Ollama model already installed:
-
-```powershell
-python scripts/rox_interactive.py --godot "C:\Path\To\Godot_v4.8-stable_win64_console.exe" --voice --tts --vosk-model ".rox/models/vosk-model-small-en-us-0.15" --vision-model ".rox/models/rox_vision_best.pt" --ollama-model "qwen2.5:1.5b"
-```
-
-Say `ROX` before each spoken command. Examples: `ROX, what objects can you see?`, `ROX, status`, `ROX, navigate to x=4 z=-3`, and `ROX, stop`. The camera detector runs only when a valid local YOLO weights file is supplied; no weights are silently downloaded. If the optional detector is omitted, the voice assistant must report that object detection is unavailable. The camera frame and YOLO detections are real inference inputs/outputs; simulator state and LiDAR remain separately labelled sensor sources.
+Wake-word gating is disabled by `--no-wake-word`; speak commands normally. Examples: `what objects can you see?`, `status`, `navigate to x=4 z=-3`, and `stop`. The visual PPO model receives only current YOLO camera detections. The existing 30-value PPO model remains a separate simulator-state reach baseline. Camera capture waits for a rendered frame; headless mode is for non-visual simulation tests only.
 
 ## Boundaries
 
