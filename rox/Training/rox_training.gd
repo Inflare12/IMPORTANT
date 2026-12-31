@@ -10,7 +10,7 @@ const ACTION_COUNT := 18
 var target: RigidBody3D
 var held_by_arm := -1
 var training_camera: Camera3D
-var lidar_sensor: ROXLidar2D
+var lidar_sensor
 var action := PackedFloat32Array()
 var active_arm := 0
 var episode_steps := 0
