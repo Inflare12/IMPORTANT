@@ -75,9 +75,23 @@ class VoskSpeechRecognitionBackend:
             raise ValueError("audio must be non-empty PCM bytes")
         from vosk import KaldiRecognizer
         recognizer = KaldiRecognizer(self.model, self.sample_rate)
+        recognizer.SetWords(True)
         recognizer.AcceptWaveform(audio)
         payload = json.loads(recognizer.FinalResult())
-        return SpeechResult(text=str(payload.get("text", "")).strip(), confidence=None)
+        word_confidences = [
+            float(word["conf"])
+            for word in payload.get("result", [])
+            if isinstance(word, dict)
+            and isinstance(word.get("conf"), (int, float))
+            and not isinstance(word.get("conf"), bool)
+            and 0.0 <= float(word["conf"]) <= 1.0
+        ]
+        # Use the weakest recognized word as a conservative utterance score.
+        confidence = min(word_confidences) if word_confidences else None
+        return SpeechResult(
+            text=str(payload.get("text", "")).strip(),
+            confidence=confidence,
+        )
 
 
 class Pyttsx3SpeechOutputBackend:
