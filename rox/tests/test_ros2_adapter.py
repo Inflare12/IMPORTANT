@@ -1,3 +1,4 @@
+from array import array
 from types import SimpleNamespace
 
 import pytest
@@ -115,6 +116,11 @@ def test_ros2_image_decoder_handles_rgb_and_row_padding():
     assert frame.shape == (2, 2, 3)
     assert np.array_equal(frame[0, 0], [1, 2, 3])
     assert np.array_equal(frame[1, 1], [10, 11, 12])
+
+
+def test_ros2_image_decoder_accepts_ros_generated_uint8_array_buffer():
+    frame = ros2_image_to_array(image_message(2, 1, "mono8", 2, array("B", [12, 34])))
+    assert frame.tolist() == [[12, 34]]
 
 
 def test_ros2_image_decoder_handles_mono_and_rejects_bad_layout():
