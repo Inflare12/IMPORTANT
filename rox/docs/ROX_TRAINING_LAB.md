@@ -56,7 +56,7 @@ Start the simulator with local Vosk, trained YOLO weights, the visual PPO policy
 python scripts/rox_interactive.py --godot "C:\Path\To\Godot_v4.8-stable_win64.exe" --model ".rox/models/rox_visual_ppo.zip" --voice --no-wake-word --tts --vosk-model ".rox/models/vosk-model-small-en-us-0.15" --vision-model ".rox/runs/vision/rox_target/weights/best.pt" --ollama-model "qwen2.5:1.5b"
 ```
 
-Wake-word gating is disabled by `--no-wake-word`; speak commands normally. Examples: `what objects can you see?`, `status`, `navigate to x=4 z=-3`, and `stop`. The visual PPO model receives only current YOLO camera detections. The existing 30-value PPO model remains a separate simulator-state reach baseline. Camera capture waits for a rendered frame; headless mode is for non-visual simulation tests only.
+Wake-word gating is disabled by `--no-wake-word`; speak commands normally. Examples: `what objects can you see?`, `status`, `navigate to x=4 z=-3`, `remember that the blue target is called training target`, `what do you remember about the blue target`, and `stop`. Explicit notes are persisted locally in `.rox/memory.jsonl` and relevant matching notes are supplied to ROX's local LLM for answers. The visual PPO model receives only current YOLO camera detections. The existing 30-value PPO model remains a separate simulator-state reach baseline. Camera capture waits for a rendered frame; headless mode is for non-visual simulation tests only.
 
 ## Boundaries
 
