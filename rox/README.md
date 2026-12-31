@@ -80,7 +80,7 @@ python scripts/evaluate_rox_policy.py --godot "C:\path\to\Godot_v4.6-stable_win6
 python scripts/rox_interactive.py --godot "C:\path\to\Godot_v4.6-stable_win64_console.exe" --model ".rox\models\rox_reach_ppo.zip" --voice --vosk-model ".rox\models\vosk-model-small-en-us-0.15"
 ```
 
-Voice mode uses the configured wake word `rox` by default, applies VAD/confidence checks, and enables spoken replies. Use `--no-wake-word` only when direct microphone command acceptance is intended. Set `--voice-vad-threshold` and `--voice-confidence-threshold` to tune input gating for the microphone and room.
+Voice mode uses the configured wake word `rox` by default, applies VAD/confidence checks, and enables spoken replies. Use `--no-wake-word` only when direct microphone command acceptance is intended. Set `--voice-vad-threshold` and `--voice-confidence-threshold` to tune input gating for the microphone and room. The reusable multimodal layer validates detection geometry and confidence, preserves speech confidence, rejects low-confidence speech requests for clarification, and refuses stale/future camera frames for target resolution. Monocular 2D detections are not treated as metric depth or world coordinates.
 
 Text and voice commands can request a simulator route with explicit coordinates, for example `ROX, navigate to x=1.0 z=-2.0`. ROX replans from fresh LiDAR scans and stops if no safe path is known, the sensor becomes stale, repeated collision checks block motion, or the bounded step limit is reached. Named destinations and real-world localization are not implemented.
 
