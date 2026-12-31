@@ -8,6 +8,7 @@ const ACTION_COUNT := 18
 var target: RigidBody3D
 var held_by_arm := -1
 var training_camera: Camera3D
+var lidar_sensor: ROXLidar2D
 var action := PackedFloat32Array()
 var active_arm := 0
 var episode_steps := 0
@@ -31,6 +32,12 @@ func _build_training_world() -> void:
 	add_child(training_camera)
 	training_camera.look_at(Vector3(0.0, 1.0, 0.0))
 	training_camera.current = true
+
+	lidar_sensor = ROXLidar2D.new()
+	lidar_sensor.name = "ROXLidar2D"
+	chassis.add_child(lidar_sensor)
+	lidar_sensor.position = Vector3(0.0, 0.48, 0.0)
+	lidar_sensor.configure(chassis)
 
 	var floor_body := StaticBody3D.new()
 	floor_body.name = "TrainingFloor"
@@ -226,7 +233,7 @@ func _rox_scene_observation() -> Dictionary:
 		"kind": "rigid_body",
 		"position_world_m": [target.global_position.x, target.global_position.y, target.global_position.z],
 		"visible_in_tree": target.is_visible_in_tree(),
-		"graspable": true,
+		"graspable": false,
 		"held_by_arm": held_by_arm
 	}]
 	return {
@@ -244,7 +251,7 @@ func _rox_scene_observation() -> Dictionary:
 			]
 		},
 		"objects": objects,
-		"limitations": ["Only the randomized training target is registered.", "Grasp uses a proximity threshold and kinematic attachment; it is not a force/contact-accurate grasp simulation.", "This endpoint is simulator ground truth, not RGB perception."]
+		"limitations": ["Only the randomized training target is registered.", "The training gripper uses a proximity threshold and kinematic attachment; it is not a force/contact-accurate grasp simulation.", "This endpoint is simulator ground truth, not RGB perception."]
 	}
 
 func _rox_spatial_probe() -> Dictionary:
@@ -282,3 +289,8 @@ func _rox_spatial_probe() -> Dictionary:
 		"image_size": [width, height],
 		"in_viewport": pixel.x >= 0.0 and pixel.x < width and pixel.y >= 0.0 and pixel.y < height
 	}
+
+func _rox_lidar_scan() -> Dictionary:
+	if lidar_sensor == null or not is_instance_valid(lidar_sensor):
+		return {"error": "ROX LiDAR sensor is not initialized."}
+	return lidar_sensor.scan()
