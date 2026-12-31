@@ -29,9 +29,7 @@ def _build_worker(project: str, godot: str, weights: str, seed: int, port: int):
         port=port,
         render_mode="human",
     )
-    env = VisionReachEnv(raw_env, detector)
-    env.reset(seed=seed)
-    return env
+    return VisionReachEnv(raw_env, detector)
 
 
 def main() -> None:
@@ -78,6 +76,7 @@ def main() -> None:
     # Spawn is required on Windows. Each worker owns a separate Godot scene,
     # bridge port, target, obstacle layout and episode stream.
     env = VecMonitor(SubprocVecEnv(env_fns, start_method="spawn"))
+    env.seed(args.seed)
     try:
         model = PPO(
             "MlpPolicy",
