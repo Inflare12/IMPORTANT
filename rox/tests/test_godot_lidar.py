@@ -91,3 +91,31 @@ def test_live_adapter_fuses_lidar_with_explicit_simulator_pose_source():
     assert result["occupied_endpoints_updated"] == 1
     assert result["pose"].x_m == 1.0
     assert result["pose"].z_m == -2.0
+
+
+
+def test_live_sensor_observation_produces_bounded_navigation_command():
+    from rox.robotics.navigation import AStarNavigationController
+
+    env = object.__new__(GodotReachEnv)
+    def request(method, params=None):
+        if method == "state":
+            return {"base_position": [0.0, 0.0, 0.0], "base_yaw": 0.0}
+        return {
+            "source": "godot_physics_raycasts",
+            "ranges_m": [6.0] * 361,
+            "angle_min_rad": -3.141592653589793,
+            "angle_increment_rad": 2 * 3.141592653589793 / 360,
+            "range_min_m": 0.12,
+            "range_max_m": 6.0,
+            "ray_count": 361,
+            "hit_count": 0,
+        }
+    env._request = request
+    grid = OccupancyGrid(120, 120, resolution_m=0.1, origin_x_m=-6.0, origin_z_m=-6.0)
+    controller = AStarNavigationController(robot_radius_m=0.25)
+    command = env.plan_navigation_step(grid, controller, (0.0, -1.0))
+    assert command is not None
+    assert -1.0 <= command.action_x <= 1.0
+    assert -1.0 <= command.action_z <= 1.0
+    assert not command.reached_goal
