@@ -44,22 +44,20 @@ func _physics_process(delta: float) -> void:
 func _update_grasp_contacts() -> void:
 	if target == null or chassis == null or not is_inside_tree():
 		return
-	var space := get_world_3d().direct_space_state
+	var target_shape_node := target.get_node_or_null("CollisionShape3D") as CollisionShape3D
+	if target_shape_node == null or not (target_shape_node.shape is SphereShape3D):
+		grasp_contact_by_arm.fill(false)
+		return
+	var target_sphere := target_shape_node.shape as SphereShape3D
 	for arm_index in range(grasp_sensors.size()):
 		grasp_contact_by_arm[arm_index] = false
-		var shape_node := grasp_sensors[arm_index].get_node_or_null("CollisionShape3D") as CollisionShape3D
-		if shape_node == null or shape_node.shape == null:
+		var sensor_shape_node := grasp_sensors[arm_index].get_node_or_null("CollisionShape3D") as CollisionShape3D
+		if sensor_shape_node == null or not (sensor_shape_node.shape is SphereShape3D):
 			continue
-		var query := PhysicsShapeQueryParameters3D.new()
-		query.shape = shape_node.shape
-		query.transform = tool_nodes[arm_index].global_transform
-		query.collision_mask = 1
-		query.collide_with_bodies = true
-		query.collide_with_areas = false
-		for hit in space.intersect_shape(query, 8):
-			if hit.get("collider") == target:
-				grasp_contact_by_arm[arm_index] = true
-				break
+		var sensor_sphere := sensor_shape_node.shape as SphereShape3D
+		var center_distance := sensor_shape_node.global_position.distance_to(target_shape_node.global_position)
+		# Exact sphere/sphere collider overlap; no arbitrary centre-distance threshold.
+		grasp_contact_by_arm[arm_index] = center_distance <= sensor_sphere.radius + target_sphere.radius
 
 func _build_training_world() -> void:
 	training_light = DirectionalLight3D.new()
@@ -208,7 +206,7 @@ func _rox_gripper(params: Dictionary) -> Dictionary:
 			return {"error": "The training object is already held."}
 		var distance := tool_nodes[arm_index].global_position.distance_to(target.global_position)
 		if grasp_contact_by_arm.size() <= arm_index or not grasp_contact_by_arm[arm_index]:
-			return {"error": "Grasp refused: the physics contact query does not intersect the target (distance %.3f m)." % distance}
+			return {"error": "Grasp refused: the gripper and target collision shapes do not intersect (distance %.3f m)." % distance}
 		set_gripper_open(arm_index, false)
 		target.freeze = true
 		target.reparent(tool_nodes[arm_index], true)
