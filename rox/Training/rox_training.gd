@@ -147,7 +147,8 @@ func _rox_reset(options: Dictionary = {}) -> Dictionary:
 	var selected_seed := int(options.get("seed", randi()))
 	seed(selected_seed)
 	environment_seed = selected_seed
-	_configure_training_environment(posmod(selected_seed, 13))
+	var profile_index := int(options.get("profile_index", posmod(selected_seed, 13)))
+	_configure_training_environment(profile_index)
 	for index in range(JOINT_COUNT):
 		joint_angles[index] = 0.0
 	joint_angles[12] = -0.7
