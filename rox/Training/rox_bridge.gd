@@ -61,6 +61,7 @@ func _dispatch(method: String, params: Dictionary) -> Dictionary:
 	match method:
 		"observe": return {"scene": root.name, "state": _hook(root, "_rox_state"), "metrics": _hook(root, "_rox_metrics")}
 		"scene.observe": return _hook(root, "_rox_scene_observation")
+		"gripper.command": return _call_hook(root, "_rox_gripper", [params])
 		"spatial_probe": return _hook(root, "_rox_spatial_probe")
 		"capture":
 			var frame := root.get_viewport().get_texture().get_image()
