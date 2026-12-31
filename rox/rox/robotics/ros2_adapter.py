@@ -198,11 +198,15 @@ def ros2_image_to_array(message: Any) -> Any:
     if height <= 0 or width <= 0 or channels is None:
         raise ValueError(f"Unsupported ROS 2 image dimensions or encoding: {encoding}")
     row_bytes = width * channels
-    if step < row_bytes or not isinstance(raw, (bytes, bytearray, memoryview)):
-        raise ValueError("ROS 2 Image data or row stride is invalid.")
-    if len(raw) < height * step:
+    if step < row_bytes:
+        raise ValueError("ROS 2 Image row stride is invalid.")
+    try:
+        raw_view = memoryview(raw)
+    except TypeError as exc:
+        raise ValueError("ROS 2 Image data does not expose a byte buffer.") from exc
+    if raw_view.nbytes < height * step:
         raise ValueError("ROS 2 Image data is shorter than its declared dimensions.")
-    rows = np.frombuffer(raw, dtype=np.uint8, count=height * step).reshape(height, step)
+    rows = np.frombuffer(raw_view, dtype=np.uint8, count=height * step).reshape(height, step)
     pixels = rows[:, :row_bytes].reshape(height, width, channels).copy()
     return pixels[:, :, 0] if channels == 1 else pixels
 
