@@ -110,6 +110,7 @@ func _rox_reset(options: Dictionary = {}) -> Dictionary:
 	episode_steps = 0
 	episode_reward = 0.0
 	terminated = false
+	last_base_collision_blocked = false
 	_apply_joint_angles()
 	var origin := tool_nodes[active_arm].global_position
 	target.freeze = false
@@ -191,6 +192,7 @@ func _rox_step() -> Dictionary:
 		"terminated": reached,
 		"truncated": episode_steps >= MAX_STEPS and not reached,
 		"distance": distance,
+		"base_collision_blocked": last_base_collision_blocked,
 		"steps": episode_steps,
 		"episode_reward": episode_reward,
 		"active_arm": active_arm
@@ -224,6 +226,7 @@ func _rox_state() -> Dictionary:
 		"terminated": terminated,
 		"base_position": [chassis.position.x, chassis.position.y, chassis.position.z],
 		"base_yaw": chassis.rotation.y,
+		"base_collision_blocked": last_base_collision_blocked,
 		"joint_angles": get_joint_angles()
 	}
 
