@@ -257,6 +257,7 @@ func _rox_state() -> Dictionary:
 		"base_position": [chassis.position.x, chassis.position.y, chassis.position.z],
 		"base_yaw": chassis.rotation.y,
 		"base_collision_blocked": last_base_collision_blocked,
+		"obstacle_positions_world_m": _active_obstacle_positions(),
 		"joint_angles": get_joint_angles()
 	}
 
@@ -398,6 +399,14 @@ func _configure_training_environment(profile_index: int) -> void:
 	if environment_profile == "dynamic_obstacles" and not positions.is_empty():
 		dynamic_obstacle = obstacle_bodies[0]
 		dynamic_obstacle_origin = dynamic_obstacle.position
+
+
+func _active_obstacle_positions() -> Array:
+	var result: Array = []
+	for body in obstacle_bodies:
+		if body.collision_layer != 0:
+			result.append([body.global_position.x, body.global_position.y, body.global_position.z])
+	return result
 
 func _active_obstacle_count() -> int:
 	var count := 0
