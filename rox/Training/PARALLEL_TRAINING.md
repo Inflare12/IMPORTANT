@@ -9,8 +9,9 @@ Each worker has its own:
 - seeded environment profile and obstacle layout;
 - robot, target, episode state and LiDAR physics world.
 
-The initial seeds are distinct, so workers begin in different profiles rather
-than moving one robot between areas. Profiles include office, hospital
+Each worker is pinned to its own profile for the whole run, including episode
+resets. The robot stays in that area's world; only its target and episode state
+reset. Profiles include office, hospital
 corridor, classroom, warehouse, residential room, narrow corridor, dynamic
 obstacles and larger layouts.
 
