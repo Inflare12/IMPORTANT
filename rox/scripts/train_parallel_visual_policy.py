@@ -6,6 +6,7 @@ import argparse
 import multiprocessing as mp
 import socket
 import time
+from functools import partial
 from pathlib import Path
 
 from rox.robotics.godot_env import GodotReachEnv
@@ -19,20 +20,18 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def _make_worker(project: str, godot: str, weights: str, seed: int, port: int):
+def _build_worker(project: str, godot: str, weights: str, seed: int, port: int):
     """Build inside the child process; never share a Godot process between workers."""
-    def _init():
-        detector = UltralyticsVisionBackend(Path(weights))
-        raw_env = GodotReachEnv(
-            Path(project),
-            godot_binary=godot,
-            port=port,
-            render_mode="human",
-        )
-        env = VisionReachEnv(raw_env, detector)
-        env.reset(seed=seed)
-        return env
-    return _init
+    detector = UltralyticsVisionBackend(Path(weights))
+    raw_env = GodotReachEnv(
+        Path(project),
+        godot_binary=godot,
+        port=port,
+        render_mode="human",
+    )
+    env = VisionReachEnv(raw_env, detector)
+    env.reset(seed=seed)
+    return env
 
 
 def main() -> None:
@@ -73,7 +72,7 @@ def main() -> None:
 
     ports = [_free_port() for _ in range(args.n_envs)]
     env_fns = [
-        _make_worker(project, godot, str(weights), args.seed + i * 1009, ports[i])
+        partial(_build_worker, project, godot, str(weights), args.seed + i * 1009, ports[i])
         for i in range(args.n_envs)
     ]
     # Spawn is required on Windows. Each worker owns a separate Godot scene,
