@@ -243,7 +243,7 @@ class GodotReachEnv(gym.Env):
         if isinstance(yaw, bool) or not isinstance(yaw, (int, float)):
             raise RuntimeError("Godot state is missing a valid base yaw.")
         pose = Pose2D(float(position[0]), float(position[2]), float(yaw))
-        scan = self.lidar_scan()
+        scan = self.read_scan()
         occupied = grid.update_scan(scan, pose)
         return {
             "pose_source": "godot_simulator_ground_truth",
