@@ -14,6 +14,7 @@ var turret: Node3D
 var joint_angles := PackedFloat32Array()
 var joint_nodes: Array[Node3D] = []
 var tool_nodes: Array[Marker3D] = []
+var grasp_sensors: Array[Area3D] = []
 var gripper_fingers: Array[Array] = []
 var gripper_open := [true, true, true]
 var last_base_collision_blocked := false
@@ -88,6 +89,7 @@ func _build_model() -> void:
 		for joint in item.joints:
 			joint_nodes.append(joint)
 		tool_nodes.append(item.tool)
+		grasp_sensors.append(item.grasp_sensor)
 		gripper_fingers.append(item.fingers)
 
 	joint_angles = PackedFloat32Array()
@@ -131,11 +133,22 @@ func _build_arm(parent: Node3D, arm_name: String, mount: Vector3, lengths: Array
 	finger_b.position = Vector3(0.0, 0.0, 0.055)
 	current.add_child(finger_b)
 	_add_box(finger_b, "FingerMesh", Vector3(0.13, 0.035, 0.035), Vector3(0.075, 0.0, 0.0), Color(0.12, 0.17, 0.22))
+	var grasp_sensor := Area3D.new()
+	grasp_sensor.name = "GraspContactSensor"
+	grasp_sensor.collision_layer = 0
+	grasp_sensor.collision_mask = 1
+	grasp_sensor.monitoring = true
+	var grasp_shape := CollisionShape3D.new()
+	var grasp_sphere := SphereShape3D.new()
+	grasp_sphere.radius = 0.075
+	grasp_shape.shape = grasp_sphere
+	grasp_sensor.add_child(grasp_shape)
+	current.add_child(grasp_sensor)
 	var camera := Camera3D.new()
 	camera.name = "WristCamera"
 	camera.position = Vector3(0.06, 0.08, 0.08)
 	current.add_child(camera)
-	return {"joints": joints, "tool": tool, "fingers": [finger_a, finger_b]}
+	return {"joints": joints, "tool": tool, "grasp_sensor": grasp_sensor, "fingers": [finger_a, finger_b]}
 
 func _add_box(parent: Node3D, node_name: String, size: Vector3, offset: Vector3, color: Color) -> void:
 	var node := MeshInstance3D.new()
