@@ -52,13 +52,13 @@ def test_live_godot_lidar_uses_physics_raycasts():
     project = Path(__file__).resolve().parents[1] / "Training"
     env = GodotReachEnv(project, godot_binary=binary, port=5141)
     try:
-        env.reset(seed=19)
+        env.reset(seed=1)
         scan = env.lidar_scan()
         assert len(scan.ranges_m) == 361
         assert scan.angle_min_rad == pytest.approx(-3.141592653589793)
         assert scan.angle_increment_rad == pytest.approx(2 * 3.141592653589793 / 360)
         assert all(0.0 <= value <= scan.range_max_m for value in scan.ranges_m)
-        # The north obstacle is a real StaticBody3D with a BoxShape3D in Godot.
+        # The office profile places a real StaticBody3D with a BoxShape3D in front of the robot.
         assert scan.nearest_obstacle_m() is not None
         assert scan.nearest_obstacle_m() < 2.0
     finally:
