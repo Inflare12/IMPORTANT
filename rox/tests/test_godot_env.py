@@ -117,7 +117,9 @@ def test_godot_training_project_live_bridge():
     if not binary:
         pytest.skip("Godot executable is not configured.")
     project = Path(__file__).resolve().parents[1] / "Training"
-    env_a = GodotReachEnv(project, godot_binary=binary, port=5127)
+    # Camera capture requires an active renderer. Keep the second worker headless
+    # to retain coverage of isolated simulation instances.
+    env_a = GodotReachEnv(project, godot_binary=binary, port=5127, render_mode="human")
     env_b = GodotReachEnv(project, godot_binary=binary, port=5128)
     try:
         obs_a, _ = env_a.reset(seed=11)
