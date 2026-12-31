@@ -98,3 +98,40 @@ def test_controller_stop_failure_latches_estop():
     with pytest.raises(OSError):
         controller.stop()
     assert safety.state is SafetyState.ESTOP
+
+
+@pytest.mark.parametrize("limit", [float("nan"), float("inf"), 0.0, -0.1, True])
+def test_safety_supervisor_rejects_invalid_motion_limits(limit):
+    with pytest.raises(ValueError):
+        SafetySupervisor(max_base_component=limit)
+
+
+def test_safety_supervisor_does_not_arm_when_clock_is_invalid():
+    clock = FakeClock()
+    clock.value = float("nan")
+    safety = SafetySupervisor(clock=clock)
+    with pytest.raises(RuntimeError):
+        safety.arm(operator_confirmed=True)
+    assert safety.state is SafetyState.ESTOP
+
+
+def test_safety_watchdog_fails_closed_when_clock_moves_backwards():
+    clock = FakeClock()
+    safety = SafetySupervisor(clock=clock)
+    safety.arm(operator_confirmed=True)
+    clock.value -= 1.0
+    assert safety.watchdog_expired(1.0)
+    assert safety.state is SafetyState.ESTOP
+
+
+def test_safety_watchdog_rejects_non_finite_timeout():
+    safety = SafetySupervisor()
+    for timeout in (float("nan"), float("inf"), 0.0, True):
+        with pytest.raises(ValueError):
+            safety.watchdog_expired(timeout)
+
+
+def test_safety_watchdog_refresh_requires_armed_state():
+    safety = SafetySupervisor()
+    with pytest.raises(PermissionError):
+        safety.note_command()
