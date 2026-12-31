@@ -16,6 +16,7 @@ var _latest_scan: Dictionary = {}
 var _scan_elapsed_s := 0.0
 var _has_scan := false
 var _scan_sequence := 0
+var _skip_next_physics_scan := false
 
 func _ready() -> void:
 	_visual = MeshInstance3D.new()
@@ -32,6 +33,11 @@ func configure(body: CollisionObject3D) -> void:
 	robot_body = body
 
 func _physics_process(delta: float) -> void:
+	# A reset can reposition AnimatableBody3D obstacles between physics ticks.
+	# Let the physics server synchronize those transforms before the first new scan.
+	if _skip_next_physics_scan:
+		_skip_next_physics_scan = false
+		return
 	# Godot requires direct physics-space queries during the physics callback.
 	_scan_elapsed_s += delta
 	if not _has_scan or _scan_elapsed_s >= 1.0 / maxf(scan_rate_hz, 1.0):
@@ -44,8 +50,10 @@ func _physics_process(delta: float) -> void:
 
 func invalidate_scan() -> void:
 	# Reset/repositioning changes the world; never expose a previous episode's scan.
+	# Skip one physics callback so moved collision bodies are synchronized first.
 	_has_scan = false
 	_scan_elapsed_s = 0.0
+	_skip_next_physics_scan = true
 
 func latest_scan() -> Dictionary:
 	if not _has_scan:
