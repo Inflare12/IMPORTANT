@@ -24,7 +24,7 @@ from rox.robotics.godot_env import GodotReachEnv
 from rox.robotics.state_verification import motion_confirmed
 from rox.robotics.multimodal import describe_perception
 from rox.robotics.task_planner import parse_task
-from rox.robotics.llm_task_planner import OllamaTaskPlanner
+from rox.robotics.llm_task_planner import OllamaTaskPlanner, wait_for_ollama
 from rox.robotics.scene_tools import GodotSceneTools
 
 
@@ -82,6 +82,15 @@ class ROXInteractive:
                 result = json.loads(response.read().decode("utf-8"))
             return str(result.get("message", {}).get("content", "")).strip() or None
         except (OSError, urllib.error.URLError, TimeoutError, ValueError):
+            # The task planner may already have started Ollama. Check readiness
+            # before spawning another server process.
+            if wait_for_ollama(self.ollama_url, timeout_s=0.75):
+                try:
+                    with urllib.request.urlopen(request, timeout=20) as response:
+                        result = json.loads(response.read().decode("utf-8"))
+                    return str(result.get("message", {}).get("content", "")).strip() or None
+                except (OSError, urllib.error.URLError, TimeoutError, ValueError):
+                    return None
             if not self._ollama_start_attempted and shutil.which("ollama"):
                 self._ollama_start_attempted = True
                 try:
@@ -91,7 +100,8 @@ class ROXInteractive:
                         stderr=subprocess.DEVNULL,
                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     )
-                    time.sleep(2.0)
+                    if not wait_for_ollama(self.ollama_url, timeout_s=15.0):
+                        return None
                     with urllib.request.urlopen(request, timeout=20) as response:
                         result = json.loads(response.read().decode("utf-8"))
                     return str(result.get("message", {}).get("content", "")).strip() or None
