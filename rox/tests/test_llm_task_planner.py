@@ -53,3 +53,15 @@ def test_llm_planner_handles_model_unavailable():
     planner = OllamaTaskPlanner()
     planner._request = Mock(side_effect=OSError("offline"))
     assert planner.plan("Move ahead a little") is None
+
+
+
+def test_llm_planner_receives_current_simulator_context():
+    planner = OllamaTaskPlanner()
+    planner._request = Mock(return_value={
+        "steps": [{"action": "move_forward", "seconds": 0.5}]
+    })
+    context = {"state": {"base_position": [0.0, 0.0, 0.0]}, "metrics": {"steps": 0}}
+    task = planner.plan("Move a little closer", context=context)
+    assert task is not None
+    planner._request.assert_called_once_with("Move a little closer", context=context)
