@@ -1,6 +1,6 @@
 import pytest
 
-from rox.robotics.navigation import AStarNavigationController, AStarPathFollower, OccupancyGrid, Pose2D, ScanMatcherLocalizer
+from rox.robotics.navigation import AStarNavigationController, AStarPathFollower, OccupancyGrid, Pose2D, ScanMatcherLocalizer, ScanMatchingNavigationController
 from rox.robotics.sensors import LaserScan
 
 
@@ -186,3 +186,40 @@ def test_scan_matcher_rejects_invalid_search_configuration():
         ScanMatcherLocalizer(grid, translation_step_m=0.0)
     with pytest.raises(ValueError):
         ScanMatcherLocalizer(grid, minimum_correspondences=0)
+
+
+def test_scan_matching_navigation_uses_localized_pose_and_stops_on_weak_scan():
+    grid = OccupancyGrid(240, 240, resolution_m=0.05, origin_x_m=-6.0, origin_z_m=-6.0)
+    grid.cells = [[OccupancyGrid.FREE for _ in range(grid.width)] for _ in range(grid.height)]
+    localizer = ScanMatcherLocalizer(
+        grid,
+        search_translation_m=0.2,
+        translation_step_m=0.05,
+        search_yaw_rad=0.1,
+        yaw_step_rad=0.05,
+        sample_stride=1,
+        minimum_correspondences=3,
+        minimum_score=0.3,
+    )
+    navigation = ScanMatchingNavigationController(
+        localizer,
+        AStarNavigationController(robot_radius_m=0.0, waypoint_tolerance_m=0.05),
+    )
+    scan = _localization_test_scan()
+    assert navigation.update(scan, Pose2D(0.0, 0.0), (1.0, 0.0)) is not None
+    step = navigation.update(scan, Pose2D(0.1, -0.05, 0.05), (1.0, 0.0))
+    assert step is not None
+    assert step.localization.matched
+    assert abs(step.localization.pose.x_m) <= 0.05
+    assert step.command is not None
+    assert -1.0 <= step.command.action_x <= 1.0
+    assert -1.0 <= step.command.action_z <= 1.0
+
+    no_returns = LaserScan.create(
+        [6.0] * 361,
+        angle_min_rad=-3.141592653589793,
+        angle_increment_rad=2 * 3.141592653589793 / 360,
+        range_min_m=0.12,
+        range_max_m=6.0,
+    )
+    assert navigation.update(no_returns, Pose2D(0.1, 0.0), (1.0, 0.0)) is None
