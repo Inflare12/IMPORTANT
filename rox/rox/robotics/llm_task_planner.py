@@ -72,9 +72,9 @@ class OllamaTaskPlanner:
             "messages": [
                 {"role": "system", "content": _SYSTEM_PROMPT},
                 {"role": "user", "content": (
-                    "Observed simulator state (use only as current facts):\\n"
+                    "Observed simulator state (use only as current facts):\n"
                     + json.dumps(context, ensure_ascii=False, default=str)
-                    + "\\nUser objective: " + text
+                    + "\nUser objective: " + text
                     if context is not None else text
                 )},
             ],
