@@ -108,3 +108,13 @@ def test_navigation_controller_replans_when_occupancy_map_revision_changes():
     second = controller.update(grid, Pose2D(0.2, 0.0), (1.0, 0.0))
     assert second is not None
     assert second.path_world_m != first.path_world_m
+
+
+
+def test_navigation_controller_reports_goal_reached_without_needing_unknown_map():
+    grid = OccupancyGrid(20, 20, resolution_m=0.1, origin_x_m=-1.0, origin_z_m=-1.0)
+    controller = AStarNavigationController(robot_radius_m=0.35, waypoint_tolerance_m=0.1)
+    command = controller.update(grid, Pose2D(0.0, 0.0), (0.05, 0.0))
+    assert command is not None
+    assert command.reached_goal
+    assert command.action_x == 0.0 and command.action_z == 0.0
