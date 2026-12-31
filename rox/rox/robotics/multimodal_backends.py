@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import time
 from queue import Queue
-from threading import Event, Lock, Thread, current_thread
+from threading import Event, Thread, current_thread
 from pathlib import Path
 from typing import Any
 
