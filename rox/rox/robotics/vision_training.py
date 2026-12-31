@@ -24,6 +24,8 @@ def validate_detection_dataset(data_yaml: str | Path) -> dict[str, Any]:
         raise ValueError("Dataset YAML root must be a mapping.")
 
     root_value = config.get("path", source.parent)
+    if not isinstance(root_value, (str, Path)):
+        raise ValueError("Dataset root path must be a string.")
     root = Path(root_value).expanduser()
     if not root.is_absolute():
         root = (source.parent / root).resolve()
