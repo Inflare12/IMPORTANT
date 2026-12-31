@@ -102,7 +102,10 @@ func _rox_reset(options: Dictionary = {}) -> Dictionary:
 	target.sleeping = false
 	target.linear_velocity = Vector3.ZERO
 	target.angular_velocity = Vector3.ZERO
-	target.global_position = origin + Vector3(randf_range(-0.28, 0.28), randf_range(-0.22, 0.22), randf_range(-0.28, 0.28))
+	if bool(options.get("target_at_tool", false)):
+		target.global_position = origin
+	else:
+		target.global_position = origin + Vector3(randf_range(-0.28, 0.28), randf_range(-0.22, 0.22), randf_range(-0.28, 0.28))
 	last_distance = _active_distance()
 	return {"observation": _observation(), "distance": last_distance, "active_arm": active_arm}
 
