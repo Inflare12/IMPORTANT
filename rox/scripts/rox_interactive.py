@@ -554,6 +554,11 @@ def main() -> None:
         agent.say("Shutting down the simulation session.")
     finally:
         env.close()
+        if speaker is not None:
+            try:
+                speaker.close()
+            except Exception as exc:
+                print(f"[TTS shutdown warning] {exc}")
 
 
 if __name__ == "__main__":
