@@ -200,7 +200,7 @@ class GodotReachEnv(gym.Env):
             raise RuntimeError("Godot bridge returned invalid image data.") from exc
         # Validate the PNG signature and IHDR before handing bytes to Pillow/YOLO.
         # This catches empty, truncated, or non-image bridge responses at the boundary.
-        if len(frame) < 24 or frame[:8] != b"\\x89PNG\\r\\n\\x1a\\n" or frame[12:16] != b"IHDR":
+        if len(frame) < 24 or frame[:8] != b"\x89PNG\r\n\x1a\n" or frame[12:16] != b"IHDR":
             raise RuntimeError("Godot bridge capture is not a valid PNG image.")
         width = int.from_bytes(frame[16:20], "big")
         height = int.from_bytes(frame[20:24], "big")
