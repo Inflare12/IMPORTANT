@@ -179,8 +179,8 @@ func _rox_gripper(params: Dictionary) -> Dictionary:
 		if held_by_arm >= 0:
 			return {"error": "The training object is already held."}
 		var distance := tool_nodes[arm_index].global_position.distance_to(target.global_position)
-		if distance > 0.16:
-			return {"error": "Grasp refused: object is %.3f m from the gripper; maximum is 0.160 m." % distance}
+		if grasp_sensors.size() <= arm_index or not grasp_sensors[arm_index].get_overlapping_bodies().has(target):
+			return {"error": "Grasp refused: the gripper contact sensor does not overlap the target (distance %.3f m)." % distance}
 		set_gripper_open(arm_index, false)
 		target.freeze = true
 		target.reparent(tool_nodes[arm_index], true)
@@ -301,7 +301,7 @@ func _rox_scene_observation() -> Dictionary:
 			]
 		},
 		"objects": objects,
-		"limitations": ["Only the randomized training target is registered.", "The training gripper uses a proximity threshold and kinematic attachment; it is not a force/contact-accurate grasp simulation.", "This endpoint is simulator ground truth, not RGB perception."]
+		"limitations": ["Only the randomized training target is registered.", "The training gripper requires a physics Area3D overlap at the tool tip, then uses kinematic attachment; finger contact forces and slip are not simulated.", "This endpoint is simulator ground truth, not RGB perception."]
 	}
 
 func _rox_spatial_probe() -> Dictionary:
