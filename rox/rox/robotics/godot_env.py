@@ -353,6 +353,7 @@ class GodotReachEnv(gym.Env):
             "distance_m": float(payload.get("distance", 0.0)),
             "steps": int(payload.get("steps", 0)),
             "episode_reward": float(payload.get("episode_reward", 0.0)),
+            "base_collision_blocked": bool(payload.get("base_collision_blocked", False)),
         }
         if self._recorder is not None and self._recorder.episode_id is not None:
             self._recorder.record(
