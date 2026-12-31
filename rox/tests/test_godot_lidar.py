@@ -5,6 +5,7 @@ import pytest
 
 from rox.robotics.godot_env import GodotReachEnv
 from rox.robotics.sensors import LaserScan
+from rox.robotics.navigation import OccupancyGrid
 
 
 def test_python_lidar_adapter_validates_physics_scan_contract():
@@ -62,3 +63,31 @@ def test_live_godot_lidar_uses_physics_raycasts():
         assert scan.nearest_obstacle_m() < 2.0
     finally:
         env.close()
+
+
+
+def test_live_adapter_fuses_lidar_with_explicit_simulator_pose_source():
+    env = object.__new__(GodotReachEnv)
+    def request(method, params=None):
+        if method == "state":
+            return {"base_position": [1.0, 0.0, -2.0], "base_yaw": 0.5}
+        ranges = [6.0] * 181
+        ranges[90] = 1.5
+        return {
+            "source": "godot_physics_raycasts",
+            "ranges_m": ranges,
+            "angle_min_rad": -3.141592653589793,
+            "angle_increment_rad": 2 * 3.141592653589793 / 180,
+            "range_min_m": 0.12,
+            "range_max_m": 6.0,
+            "ray_count": 181,
+            "hit_count": 1,
+        }
+    env._request = request
+    grid = OccupancyGrid(100, 100, resolution_m=0.1, origin_x_m=-5.0, origin_z_m=-7.0)
+    result = env.update_navigation_map(grid)
+    assert result["pose_source"] == "godot_simulator_ground_truth"
+    assert result["sensor_source"] == "godot_physics_raycasts"
+    assert result["occupied_endpoints_updated"] == 1
+    assert result["pose"].x_m == 1.0
+    assert result["pose"].z_m == -2.0
