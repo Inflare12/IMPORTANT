@@ -195,9 +195,18 @@ class GodotReachEnv(gym.Env):
         if not isinstance(encoded, str) or not encoded:
             raise RuntimeError("Godot bridge returned no viewport image.")
         try:
-            return base64.b64decode(encoded, validate=True)
+            frame = base64.b64decode(encoded, validate=True)
         except ValueError as exc:
             raise RuntimeError("Godot bridge returned invalid image data.") from exc
+        # Validate the PNG signature and IHDR before handing bytes to Pillow/YOLO.
+        # This catches empty, truncated, or non-image bridge responses at the boundary.
+        if len(frame) < 24 or frame[:8] != b"\\x89PNG\\r\\n\\x1a\\n" or frame[12:16] != b"IHDR":
+            raise RuntimeError("Godot bridge capture is not a valid PNG image.")
+        width = int.from_bytes(frame[16:20], "big")
+        height = int.from_bytes(frame[20:24], "big")
+        if not 0 < width <= 8192 or not 0 < height <= 8192:
+            raise RuntimeError(f"Godot bridge returned invalid camera dimensions: {width}x{height}.")
+        return frame
 
     def gripper_command(self, operation: str, arm: int | None = None) -> dict[str, Any]:
         """Open or close one simulator gripper; Godot requires a tool-tip physics overlap to close."""
