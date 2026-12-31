@@ -17,12 +17,12 @@ import urllib.request
 from rox.robotics.task_planner import MotionStep, ParsedTask
 
 _ACTIONS: dict[str, tuple[int, float]] = {
-    "move_forward": (0, 1.0),
-    "move_backward": (0, -1.0),
-    "move_left": (1, -1.0),
-    "move_right": (1, 1.0),
-    "turn_left": (2, -1.0),
-    "turn_right": (2, 1.0),
+    "move_forward": (1, -1.0),
+    "move_backward": (1, 1.0),
+    "move_left": (0, -1.0),
+    "move_right": (0, 1.0),
+    "turn_left": (2, 1.0),
+    "turn_right": (2, -1.0),
     "rotate_turret_left": (3, -0.65),
     "rotate_turret_right": (3, 0.65),
     "raise_left_arm": (5, 0.65),
