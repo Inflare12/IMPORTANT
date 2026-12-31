@@ -70,6 +70,7 @@ func _build_training_world() -> void:
 	training_camera.name = "TrainingCamera"
 	training_camera.position = Vector3(0.0, 2.6, 4.8)
 	training_camera.rotation = Vector3(-0.32, 0.0, 0.0)
+	training_camera.cull_mask = 1
 	chassis.add_child(training_camera)
 	training_camera.current = true
 
