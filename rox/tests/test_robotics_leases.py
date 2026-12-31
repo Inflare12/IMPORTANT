@@ -97,3 +97,47 @@ def test_lease_rejects_non_finite_duration():
             pass
         else:
             raise AssertionError("Non-finite lease duration must be rejected")
+
+
+def test_control_lease_clock_fault_clears_active_lease():
+    clock = Clock()
+    leases = ControlLeaseManager(clock=clock)
+    lease = leases.acquire("operator", ttl_s=0.5)
+    clock.now = float("nan")
+    try:
+        leases.valid(lease.token)
+    except RuntimeError as exc:
+        assert "invalid value" in str(exc)
+    else:
+        raise AssertionError("Invalid lease clock must fail closed")
+    clock.now = 1.0
+    assert not leases.valid(lease.token)
+
+
+def test_control_lease_clock_reversal_clears_active_lease():
+    clock = Clock()
+    leases = ControlLeaseManager(clock=clock)
+    lease = leases.acquire("operator", ttl_s=0.5)
+    clock.now -= 1.0
+    try:
+        leases.valid(lease.token)
+    except RuntimeError as exc:
+        assert "moved backwards" in str(exc)
+    else:
+        raise AssertionError("Backwards lease clock must fail closed")
+    clock.now = 1.0
+    assert not leases.valid(lease.token)
+
+
+def test_runtime_tick_stops_when_control_lease_clock_fails():
+    clock = Clock()
+    sink = Sink()
+    safety = SafetySupervisor({"shoulder": JointLimit(-1, 1)})
+    leases = ControlLeaseManager(clock=clock)
+    runtime = RobotRuntime(RobotController(sink, safety), leases=leases)
+    runtime.arm(operator_confirmed=True)
+    runtime.acquire_control("policy", ttl_s=0.5)
+    clock.now = float("nan")
+    assert runtime.tick() == "control_lease_clock_fault"
+    assert sink.stops == 1
+    assert safety.state is SafetyState.DISARMED
