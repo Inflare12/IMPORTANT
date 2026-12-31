@@ -310,7 +310,7 @@ def parse_navigation_goal(text: str) -> tuple[float, float] | None:
     """Parse an explicit simulator coordinate goal; never guess named destinations."""
     normalized = " ".join(text.lower().strip().split())
     match = re.fullmatch(
-        r"(?:navigate|go|move) to x\\s*=?\\s*(-?\\d+(?:\\.\\d+)?)\\s*(?:,\\s*|\\s+)z\\s*=?\\s*(-?\\d+(?:\\.\\d+)?)",
+        r"(?:navigate|go|move) to x\s*=?\s*(-?\d+(?:\.\d+)?)\s*(?:,\s*|\s+)z\s*=?\s*(-?\d+(?:\.\d+)?)",
         normalized,
     )
     if match is None:
