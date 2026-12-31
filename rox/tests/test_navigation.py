@@ -87,6 +87,9 @@ def test_astar_path_follower_outputs_bounded_axis_commands_and_finishes():
     assert first.action_x == 0.0
     assert first.action_z == -1.0
     assert not first.reached_goal
+    turn = follower.next_command(Pose2D(0.0, -1.0))
+    assert turn.action_x == 1.0
+    assert turn.action_z == 0.0
     final = follower.next_command(Pose2D(1.0, -1.0))
     assert final.reached_goal
     assert final.action_x == 0.0 and final.action_z == 0.0
