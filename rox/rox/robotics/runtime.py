@@ -71,6 +71,7 @@ class RobotRuntime:
             return "command_watchdog_expired"
         for name, max_age_s in self.required_sensor_freshness.items():
             if not self.telemetry.status(name, max_age_s=max_age_s).healthy:
+                self.leases.clear()
                 self.controller.stop()
                 return f"sensor_unhealthy:{name}"
         return "ok"
