@@ -196,6 +196,20 @@ func _rox_command(params: Dictionary) -> Dictionary:
 		action[index] = clampf(value, -1.0, 1.0)
 	return {"accepted": true}
 
+func _gripper_shapes_overlap(arm_index: int) -> bool:
+	if arm_index < 0 or arm_index >= grasp_sensors.size() or arm_index >= tool_nodes.size():
+		return false
+	var sensor_shape_node := grasp_sensors[arm_index].get_node_or_null("CollisionShape3D") as CollisionShape3D
+	var target_shape_node := target.get_node_or_null("CollisionShape3D") as CollisionShape3D
+	if sensor_shape_node == null or target_shape_node == null:
+		return false
+	if not (sensor_shape_node.shape is SphereShape3D) or not (target_shape_node.shape is SphereShape3D):
+		return false
+	var sensor_sphere := sensor_shape_node.shape as SphereShape3D
+	var target_sphere := target_shape_node.shape as SphereShape3D
+	var center_distance := tool_nodes[arm_index].global_position.distance_to(target_shape_node.global_position)
+	return center_distance <= sensor_sphere.radius + target_sphere.radius
+
 func _rox_gripper(params: Dictionary) -> Dictionary:
 	var arm_index := int(params.get("arm", active_arm))
 	var operation := str(params.get("operation", "")).to_lower()
@@ -205,7 +219,8 @@ func _rox_gripper(params: Dictionary) -> Dictionary:
 		if held_by_arm >= 0:
 			return {"error": "The training object is already held."}
 		var distance := tool_nodes[arm_index].global_position.distance_to(target.global_position)
-		if grasp_contact_by_arm.size() <= arm_index or not grasp_contact_by_arm[arm_index]:
+		grasp_contact_by_arm[arm_index] = _gripper_shapes_overlap(arm_index)
+		if not grasp_contact_by_arm[arm_index]:
 			return {"error": "Grasp refused: the gripper and target collision shapes do not intersect (distance %.3f m)." % distance}
 		set_gripper_open(arm_index, false)
 		target.freeze = true
