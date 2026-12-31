@@ -5,12 +5,12 @@ from rox.robotics.sensors import LaserScan
 
 
 def test_lidar_scan_updates_occupancy_grid_and_astar_routes_around_obstacle():
-    ranges = [6.0] * 181
-    ranges[90] = 2.0  # Realistic forward obstacle return at zero radians.
+    ranges = [6.0] * 361
+    ranges[180] = 2.0  # Realistic forward obstacle return at zero radians.
     scan = LaserScan.create(
         ranges,
         angle_min_rad=-3.141592653589793,
-        angle_increment_rad=2 * 3.141592653589793 / 180,
+        angle_increment_rad=2 * 3.141592653589793 / 360,
         range_min_m=0.12,
         range_max_m=6.0,
     )
@@ -21,7 +21,7 @@ def test_lidar_scan_updates_occupancy_grid_and_astar_routes_around_obstacle():
     assert obstacle is not None
     assert grid.cells[obstacle[1]][obstacle[0]] == OccupancyGrid.OCCUPIED
 
-    path = grid.plan_astar((0.0, 0.0), (0.3, -3.0), robot_radius_m=0.0)
+    path = grid.plan_astar((0.0, 0.0), (0.3, -3.0))
     assert path is not None
     assert len(path) > 2
     for x, z in path:
