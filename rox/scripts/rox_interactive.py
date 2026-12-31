@@ -130,6 +130,33 @@ class ROXInteractive:
                 break
         return result
 
+    def _policy_observation(self) -> np.ndarray:
+        """Build the policy input; 6-D policies receive camera detections only."""
+        if self.model is None or tuple(getattr(self.model.observation_space, "shape", ())) != (6,):
+            return self.observation
+        if self.vision is None:
+            raise RuntimeError("This is a visual PPO policy, but no --vision-model detector was loaded.")
+        from PIL import Image
+        frame = np.asarray(Image.open(io.BytesIO(self.env.capture_frame())).convert("RGB"))
+        perception = self.vision.detect(frame)
+        matches = [
+            item for item in perception.objects
+            if item.label.casefold() == "training_target" and item.bbox_xyxy is not None
+        ]
+        if not matches:
+            return np.zeros(6, dtype=np.float32)
+        item = max(matches, key=lambda detection: detection.confidence)
+        width, height = perception.image_size or (frame.shape[1], frame.shape[0])
+        x1, y1, x2, y2 = item.bbox_xyxy
+        return np.array([
+            np.clip(((x1 + x2) * 0.5 / width) * 2.0 - 1.0, -1.0, 1.0),
+            np.clip(((y1 + y2) * 0.5 / height) * 2.0 - 1.0, -1.0, 1.0),
+            np.clip((x2 - x1) / width, 0.0, 1.0),
+            np.clip((y2 - y1) / height, 0.0, 1.0),
+            np.clip(item.confidence, 0.0, 1.0),
+            1.0,
+        ], dtype=np.float32)
+
     def execute(self, text: str) -> None:
         command = " ".join(text.lower().strip().split())
         if not command:
@@ -216,7 +243,13 @@ class ROXInteractive:
             deadline = time.monotonic() + 60.0
             result = {}
             while time.monotonic() < deadline:
-                action, _ = self.model.predict(self.observation, deterministic=True)
+                try:
+                    policy_observation = self._policy_observation()
+                except Exception as exc:
+                    self.advance(np.zeros(18, dtype=np.float32), 0.1)
+                    self.say(f"Visual policy stopped safely because camera perception failed: {exc}")
+                    return
+                action, _ = self.model.predict(policy_observation, deterministic=True)
                 result = self.advance(np.asarray(action, dtype=np.float32), 0.05)
                 if result.get("terminated") or result.get("truncated") or result.get("interrupted"):
                     break
