@@ -38,7 +38,7 @@ func _build_model() -> void:
 			wheel_mesh.height = 0.09
 			wheel.mesh = wheel_mesh
 			wheel.position = Vector3(x, 0.16, z)
-			wheel.rotation.x = PI / 2.0
+			wheel.rotation.z = PI / 2.0
 			var wheel_material := StandardMaterial3D.new()
 			wheel_material.albedo_color = Color(0.035, 0.04, 0.05)
 			wheel.material_override = wheel_material
@@ -48,12 +48,13 @@ func _build_model() -> void:
 	turret.name = "RotatingUpperModule"
 	turret.position.y = 0.48
 	chassis.add_child(turret)
+	_add_cylinder(turret, "RotatingTurntable", 0.25, 0.16, Vector3(0, -0.08, 0), Color(0.20, 0.25, 0.31))
 	var capsule := MeshInstance3D.new()
 	var capsule_mesh := CapsuleMesh.new()
 	capsule_mesh.radius = 0.28
 	capsule_mesh.height = 1.05
 	capsule.mesh = capsule_mesh
-	capsule.position.y = 0.72
+	capsule.position.y = 0.55
 	var shell_material := StandardMaterial3D.new()
 	shell_material.albedo_color = Color(0.72, 0.78, 0.84)
 	capsule.material_override = shell_material
@@ -69,7 +70,12 @@ func _build_model() -> void:
 	antenna.position = Vector3(0, 1.2, 0)
 	turret.add_child(antenna)
 	_add_cylinder(antenna, "Stalk", 0.025, 0.38, Vector3(0, 0.19, 0), Color(0.16, 0.2, 0.25))
-	_add_box(antenna, "HeadCamera", Vector3(0.16, 0.1, 0.12), Vector3(0, 0.42, 0), Color(0.08, 0.12, 0.18))
+	_add_box(antenna, "HeadCameraHousing", Vector3(0.16, 0.1, 0.12), Vector3(0, 0.42, 0), Color(0.08, 0.12, 0.18))
+	var head_camera := Camera3D.new()
+	head_camera.name = "HeadCamera3D"
+	head_camera.position = Vector3(0, 0.42, 0.09)
+	head_camera.fov = 72.0
+	antenna.add_child(head_camera)
 
 	var left := _build_arm(turret, "UpperArmLeft", Vector3(0.23, 0.96, -0.22), [0.34, 0.29, 0.18], 5)
 	var right := _build_arm(turret, "UpperArmRight", Vector3(0.23, 0.96, 0.22), [0.34, 0.29, 0.18], 5)
