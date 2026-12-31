@@ -197,6 +197,21 @@ class GodotReachEnv(gym.Env):
         except ValueError as exc:
             raise RuntimeError("Godot bridge returned invalid image data.") from exc
 
+    def gripper_command(self, operation: str, arm: int | None = None) -> dict[str, Any]:
+        """Open or close one simulator gripper; Godot verifies close proximity."""
+        normalized = operation.strip().lower()
+        if normalized not in {"open", "close"}:
+            raise ValueError("Gripper operation must be 'open' or 'close'.")
+        params: dict[str, Any] = {"operation": normalized}
+        if arm is not None:
+            if isinstance(arm, bool) or not isinstance(arm, int) or arm not in range(3):
+                raise ValueError("Arm must be 0, 1, or 2.")
+            params["arm"] = arm
+        payload = self._request("gripper.command", params)
+        if payload.get("success") is not True or payload.get("verified") is not True:
+            raise RuntimeError("Godot did not verify the gripper operation.")
+        return payload
+
     def capture_spatial_probe(self) -> dict[str, Any]:
         """Return simulation-only ground-truth depth for the known training target."""
         payload = self._request("spatial_probe")
