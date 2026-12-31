@@ -15,6 +15,7 @@ var _last_ranges: Array[float] = []
 var _latest_scan: Dictionary = {}
 var _scan_elapsed_s := 0.0
 var _has_scan := false
+var _scan_sequence := 0
 
 func _ready() -> void:
 	_visual = MeshInstance3D.new()
@@ -37,6 +38,14 @@ func _physics_process(delta: float) -> void:
 		_scan_elapsed_s = 0.0
 		_latest_scan = scan()
 		_has_scan = not _latest_scan.has("error")
+		if _has_scan:
+			_scan_sequence += 1
+			_latest_scan["sequence"] = _scan_sequence
+
+func invalidate_scan() -> void:
+	# Reset/repositioning changes the world; never expose a previous episode's scan.
+	_has_scan = false
+	_scan_elapsed_s = 0.0
 
 func latest_scan() -> Dictionary:
 	if not _has_scan:
