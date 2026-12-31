@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import math
-from typing import Any, Protocol
+from time import time
+from typing import Any, Callable, Protocol
 
 
 @dataclass(frozen=True)
@@ -148,6 +149,8 @@ class TaskCoordinator:
         *,
         minimum_detection_confidence: float = 0.55,
         minimum_speech_confidence: float = 0.55,
+        max_perception_age_s: float = 0.5,
+        clock: Callable[[], float] = time,
     ) -> None:
         for name, threshold in (
             ("detection", minimum_detection_confidence),
@@ -155,9 +158,15 @@ class TaskCoordinator:
         ):
             if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(threshold) or not 0.0 <= threshold <= 1.0:
                 raise ValueError(f"{name.title()} confidence threshold must be finite and in [0, 1].")
+        if isinstance(max_perception_age_s, bool) or not isinstance(max_perception_age_s, (int, float)) or not math.isfinite(max_perception_age_s) or max_perception_age_s <= 0:
+            raise ValueError("Maximum perception age must be finite and positive.")
+        if not callable(clock):
+            raise TypeError("Perception clock must be callable.")
         self.router = router or CommandRouter()
         self.minimum_detection_confidence = float(minimum_detection_confidence)
         self.minimum_speech_confidence = float(minimum_speech_confidence)
+        self.max_perception_age_s = float(max_perception_age_s)
+        self._clock = clock
 
     def from_speech(self, result: SpeechResult) -> TaskRequest:
         request = self.router.parse(result.text, source="speech")
@@ -181,6 +190,9 @@ class TaskCoordinator:
 
     def grounded_objects(self, frame: PerceptionFrame) -> tuple[DetectedObject, ...]:
         if frame.health != "ok":
+            return ()
+        now = self._clock()
+        if not math.isfinite(now) or now < frame.timestamp or now - frame.timestamp > self.max_perception_age_s:
             return ()
         return tuple(
             item for item in frame.objects
