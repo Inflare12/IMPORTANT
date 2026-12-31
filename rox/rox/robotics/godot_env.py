@@ -298,6 +298,7 @@ class GodotReachEnv(gym.Env):
             angle_increment_rad=float(payload.get("angle_increment_rad", float("nan"))),
             range_min_m=float(payload.get("range_min_m", float("nan"))),
             range_max_m=float(payload.get("range_max_m", float("nan"))),
+            sequence=payload.get("sequence", 0),
         )
         ray_count = payload.get("ray_count")
         hit_count = payload.get("hit_count")
