@@ -1,6 +1,6 @@
 import pytest
 
-from rox.robotics.navigation import AStarNavigationController, AStarPathFollower, OccupancyGrid, Pose2D
+from rox.robotics.navigation import AStarNavigationController, AStarPathFollower, OccupancyGrid, Pose2D, ScanMatcherLocalizer
 from rox.robotics.sensors import LaserScan
 
 
@@ -118,3 +118,71 @@ def test_navigation_controller_reports_goal_reached_without_needing_unknown_map(
     assert command is not None
     assert command.reached_goal
     assert command.action_x == 0.0 and command.action_z == 0.0
+
+
+def _localization_test_scan():
+    ranges = [6.0] * 361
+    for index, distance in ((125, 2.2), (145, 2.0), (180, 2.4), (215, 2.1), (235, 2.3)):
+        ranges[index] = distance
+    return LaserScan.create(
+        ranges,
+        angle_min_rad=-3.141592653589793,
+        angle_increment_rad=2 * 3.141592653589793 / 360,
+        range_min_m=0.12,
+        range_max_m=6.0,
+    )
+
+
+def test_scan_matcher_initializes_then_corrects_small_odometry_drift():
+    grid = OccupancyGrid(240, 240, resolution_m=0.05, origin_x_m=-6.0, origin_z_m=-6.0)
+    localizer = ScanMatcherLocalizer(
+        grid,
+        search_translation_m=0.2,
+        translation_step_m=0.05,
+        search_yaw_rad=0.1,
+        yaw_step_rad=0.05,
+        sample_stride=1,
+        minimum_correspondences=3,
+        minimum_score=0.3,
+    )
+    scan = _localization_test_scan()
+    first = localizer.update(scan, Pose2D(0.0, 0.0, 0.0))
+    assert first is not None
+    assert first.matched is False
+    assert first.pose == Pose2D(0.0, 0.0, 0.0)
+
+    corrected = localizer.update(scan, Pose2D(0.1, -0.05, 0.05))
+    assert corrected is not None
+    assert corrected.matched is True
+    assert abs(corrected.pose.x_m) <= 0.05
+    assert abs(corrected.pose.z_m) <= 0.05
+    assert abs(corrected.pose.yaw_rad) <= 0.05
+    assert corrected.score >= 0.3
+
+
+def test_scan_matcher_rejects_scan_without_enough_map_correspondences():
+    grid = OccupancyGrid(120, 120, resolution_m=0.1, origin_x_m=-6.0, origin_z_m=-6.0)
+    localizer = ScanMatcherLocalizer(
+        grid,
+        sample_stride=1,
+        minimum_correspondences=3,
+    )
+    first = localizer.update(_localization_test_scan(), Pose2D(0.0, 0.0))
+    assert first is not None
+    no_returns = LaserScan.create(
+        [6.0] * 361,
+        angle_min_rad=-3.141592653589793,
+        angle_increment_rad=2 * 3.141592653589793 / 360,
+        range_min_m=0.12,
+        range_max_m=6.0,
+    )
+    assert localizer.update(no_returns, Pose2D(0.1, 0.0)) is None
+    assert localizer.pose == first.pose
+
+
+def test_scan_matcher_rejects_invalid_search_configuration():
+    grid = OccupancyGrid(20, 20)
+    with pytest.raises(ValueError):
+        ScanMatcherLocalizer(grid, translation_step_m=0.0)
+    with pytest.raises(ValueError):
+        ScanMatcherLocalizer(grid, minimum_correspondences=0)
