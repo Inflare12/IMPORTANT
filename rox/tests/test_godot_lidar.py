@@ -196,3 +196,15 @@ def test_navigation_mission_rejects_goal_outside_map_without_moving():
     controller = AStarNavigationController(robot_radius_m=0.0)
     result = env.navigate_to((20.0, 20.0), grid=grid, controller=controller)
     assert result == {"status": "goal_outside_map", "steps": 0}
+
+
+
+def test_lidar_minimum_range_is_a_valid_near_field_obstacle_return():
+    scan = LaserScan.create(
+        [0.12, 6.0],
+        angle_min_rad=0.0,
+        angle_increment_rad=1.0,
+        range_min_m=0.12,
+        range_max_m=6.0,
+    )
+    assert scan.nearest_obstacle_m() == pytest.approx(0.12)
