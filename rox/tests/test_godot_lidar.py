@@ -119,3 +119,22 @@ def test_live_sensor_observation_produces_bounded_navigation_command():
     assert -1.0 <= command.action_x <= 1.0
     assert -1.0 <= command.action_z <= 1.0
     assert not command.reached_goal
+
+
+
+def test_live_lidar_scan_is_refreshed_after_environment_reset():
+    binary = os.environ.get("ROX_GODOT_BIN")
+    if not binary:
+        pytest.skip("Godot executable is not configured.")
+    project = Path(__file__).resolve().parents[1] / "Training"
+    env = GodotReachEnv(project, godot_binary=binary, port=5142)
+    try:
+        env.reset(seed=1)
+        first = env.lidar_scan()
+        first_sequence = first.sequence
+        env.reset(seed=2)
+        second = env.lidar_scan()
+        assert second.sequence > first_sequence
+        assert second.ranges_m != first.ranges_m
+    finally:
+        env.close()
