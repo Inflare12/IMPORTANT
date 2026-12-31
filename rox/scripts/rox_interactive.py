@@ -231,7 +231,7 @@ def voice_loop(agent: ROXInteractive, model_path: Path) -> None:
         raise RuntimeError("Voice mode requires the speech extra.") from exc
     sample_rate = 16000
     recognizer = KaldiRecognizer(Model(str(model_path)), sample_rate)
-    from queue import Full, Queue
+    from queue import Empty, Full, Queue
     from threading import Thread
 
     agent.say("Voice control is ready. Speak naturally. Say shut down ROX to exit.")
@@ -267,10 +267,11 @@ def voice_loop(agent: ROXInteractive, model_path: Path) -> None:
                             print("[ROX busy] Current task and one queued command are already being processed.")
     finally:
         try:
-            pending.put_nowait(None)
-        except Full:
+            pending.get_nowait()
+        except Empty:
             pass
-        worker.join(timeout=2.0)
+        pending.put_nowait(None)
+        worker.join()
 
 
 
