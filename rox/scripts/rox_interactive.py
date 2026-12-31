@@ -307,6 +307,7 @@ def voice_loop(
         raise RuntimeError("Voice mode requires the speech extra.") from exc
     sample_rate = 16000
     recognizer = KaldiRecognizer(Model(str(model_path)), sample_rate)
+    recognizer.SetWords(True)
     from queue import Empty, Full, Queue
     from threading import Thread
 
