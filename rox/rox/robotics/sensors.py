@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import isfinite
-from typing import Iterable
+from typing import Iterable, Protocol
 
 
 @dataclass(frozen=True)
@@ -54,6 +54,14 @@ class LaserScan:
             raise ValueError("Obstacle threshold must be finite and positive.")
         nearest = self.nearest_obstacle_m()
         return nearest is not None and nearest <= threshold_m
+
+
+class LidarSource(Protocol):
+    """Hardware-neutral source contract for simulated or physical 2D LiDAR."""
+
+    def read_scan(self) -> LaserScan:
+        """Return one validated scan with distances in metres and angles in radians."""
+        ...
 
 
 @dataclass(frozen=True)
