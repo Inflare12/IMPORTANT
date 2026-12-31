@@ -70,7 +70,7 @@ AI providers stay behind a provider/router boundary. LOXY is the reasoning brain
 
 The separate `Training/` project contains the three-arm reach-task simulator. Its reset seed selects one of ten reproducible layouts: empty indoor, office, hospital corridor, classroom, warehouse, residential room, narrow corridor, obstacle-filled, dynamic-obstacle, and pickup/placement. The scene uses actual collision bodies; the dynamic profile moves a physics body during simulation.
 
-The simulator's 2D LiDAR uses Godot physics raycasts and publishes cached physics-frame scans through the Python bridge. Python can fuse those scans into an occupancy grid and compute a footprint-aware A* path plus bounded waypoint commands. The current map pose is simulator ground truth, not SLAM, and the path controller returns commands rather than bypassing the validated motor-command layer.
+The simulator's 2D LiDAR uses Godot physics raycasts and publishes cached physics-frame scans through the Python bridge. Python fuses those scans into an occupancy grid and computes footprint-aware A* paths. `GodotReachEnv.navigate_to(...)` adds a bounded simulation-only closed-loop executor: it waits for fresh scan sequence numbers, replans through A*, sends base-only actions through the existing runtime command path, and stops on goal, stale sensor, missing safe path, repeated collision blocks, episode end, cancellation, or step limit. The map pose is simulator ground truth, not SLAM, and this is not a physical hardware driver.
 
 Example commands from the `rox/` directory:
 
