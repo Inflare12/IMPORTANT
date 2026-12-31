@@ -289,6 +289,8 @@ class AStarNavigationController:
     def __init__(self, *, robot_radius_m: float = 0.35, waypoint_tolerance_m: float = 0.08) -> None:
         if not isfinite(robot_radius_m) or robot_radius_m < 0:
             raise ValueError("Robot radius must be finite and non-negative.")
+        if not isfinite(waypoint_tolerance_m) or waypoint_tolerance_m <= 0:
+            raise ValueError("Waypoint tolerance must be finite and positive.")
         self.robot_radius_m = robot_radius_m
         self.waypoint_tolerance_m = waypoint_tolerance_m
         self._goal: tuple[float, float] | None = None
@@ -301,6 +303,8 @@ class AStarNavigationController:
         pose: Pose2D,
         goal_world: tuple[float, float],
     ) -> NavigationCommand | None:
+        if not isinstance(goal_world, (tuple, list)) or len(goal_world) != 2:
+            raise ValueError("Navigation goal must contain exactly two coordinates.")
         goal = (float(goal_world[0]), float(goal_world[1]))
         if not all(isfinite(value) for value in goal):
             raise ValueError("Navigation goal must contain finite coordinates.")
