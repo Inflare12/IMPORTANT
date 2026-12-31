@@ -175,11 +175,12 @@ class ROXInteractive:
                 self.say(f"Reach task did not complete. Current distance: {result.get('distance_m', 0):.3f} metres.")
             return
 
-        task = parse_task(command)
-        planner_source = "baseline parser"
+        task = self.llm_planner.plan(text)
+        planner_source = "local LLM planner"
         if task is None:
-            task = self.llm_planner.plan(text)
-            planner_source = "local LLM planner"
+            # Deterministic grammar is a limited offline fallback, not the primary interpreter.
+            task = parse_task(command)
+            planner_source = "offline fallback parser"
         if task is not None:
             executed = []
             verified = []
