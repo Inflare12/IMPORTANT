@@ -72,7 +72,7 @@ def test_godot_training_project_live_bridge():
         assert isinstance(terminated, bool)
         assert isinstance(truncated, bool)
         assert info["steps"] == 1
-    assert info["base_collision_blocked"] is False
+        assert info["base_collision_blocked"] is False
         probe = env_a.capture_spatial_probe()
         assert probe["available"] is True
         assert probe["source"] == "godot_training_ground_truth"
