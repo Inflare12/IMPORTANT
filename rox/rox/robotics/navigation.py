@@ -42,7 +42,9 @@ class OccupancyGrid:
         origin_x_m: float = -5.0,
         origin_z_m: float = -5.0,
     ) -> None:
-        if isinstance(width, bool) or isinstance(height, bool) or width <= 0 or height <= 0:
+        if (isinstance(width, bool) or isinstance(height, bool)
+                or not isinstance(width, int) or not isinstance(height, int)
+                or width <= 0 or height <= 0):
             raise ValueError("Occupancy grid dimensions must be positive integers.")
         if not isfinite(resolution_m) or resolution_m <= 0:
             raise ValueError("Grid resolution must be finite and positive.")
@@ -98,6 +100,7 @@ class OccupancyGrid:
         if origin is None:
             raise ValueError("Sensor pose lies outside the occupancy grid.")
         occupied_updates = 0
+        occupied_endpoints: set[tuple[int, int]] = set()
         for index, measured_range in enumerate(scan.ranges_m):
             angle = scan.angle_min_rad + index * scan.angle_increment_rad
             local_x = sin(angle)
@@ -132,10 +135,12 @@ class OccupancyGrid:
             for col, row in free_cells:
                 self.cells[row][col] = self.FREE
             if has_return:
-                col, row = endpoint
-                self.cells[row][col] = self.OCCUPIED
-                occupied_updates += 1
-        return occupied_updates
+                occupied_endpoints.add(endpoint)
+        # Apply obstacle endpoints after all free rays so a neighbouring ray
+        # cannot erase an obstacle merely because both cross the same grid cell.
+        for col, row in occupied_endpoints:
+            self.cells[row][col] = self.OCCUPIED
+        return len(occupied_endpoints)
 
     def is_traversable(self, cell: tuple[int, int], *, allow_unknown: bool = False) -> bool:
         self._validate_cell(cell)
