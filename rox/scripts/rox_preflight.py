@@ -88,7 +88,7 @@ def main() -> int:
         ("vision", bool(vision_ok) and importlib.util.find_spec("ultralytics") is not None),
         ("Ollama", ollama_ok),
     ):
-        if getattr(args, "require_" + name.split()[0], False) and not ok:
+        if getattr(args, "require_" + name.split()[0].lower(), False) and not ok:
             required_failures.append(name)
 
     base_ok = all(item["ok"] for item in results[:4])
