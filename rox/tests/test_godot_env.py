@@ -14,6 +14,7 @@ from rox.robotics.contracts import JointLimit
 from rox.robotics.controller import RobotController
 from rox.robotics.godot_env import GodotReachEnv, _GodotCommandSink
 from rox.robotics.multimodal import CameraIntrinsics, estimate_camera_position
+from rox.robotics.navigation import NavigationCommand
 from rox.robotics.runtime import RobotRuntime
 from rox.robotics.leases import ControlLeaseManager
 from rox.robotics.safety import SafetySupervisor
@@ -43,7 +44,7 @@ def test_godot_reach_action_validation_without_launching_process():
     env.runtime = RobotRuntime(env.controller, leases=ControlLeaseManager(clock=lambda: clock[0]))
     env.runtime.arm(operator_confirmed=True)
     env._lease = env.runtime.acquire_control("test", ttl_s=2.0)
-    clock[0] = 3.0  # Simulate PPO startup taking longer than the initial lease.
+    clock[0] = 3.0
     obs, reward, terminated, truncated, info = env.step(np.zeros(18, dtype=np.float32))
     assert env.runtime.leases.valid(env._lease.token)
     assert obs.shape == (30,)
@@ -52,6 +53,37 @@ def test_godot_reach_action_validation_without_launching_process():
     assert not terminated and not truncated
     with pytest.raises(ValueError):
         env.step(np.array([0.1], dtype=np.float32))
+
+
+def test_navigation_mission_replans_and_stops_after_goal(monkeypatch):
+    env = object.__new__(GodotReachEnv)
+    scan_sequences = iter((10, 11))
+    env.read_scan = lambda: type("Scan", (), {"sequence": next(scan_sequences)})()
+    first = NavigationCommand(0.4, -0.2, False, (0.4, -0.2), ((0.0, 0.0), (0.4, -0.2)))
+    reached = NavigationCommand(0.0, 0.0, True, (0.4, -0.2), ((0.0, 0.0), (0.4, -0.2)))
+    planned = iter((first, reached))
+    env.plan_navigation_step = lambda grid, controller, goal: next(planned)
+    sent_actions = []
+
+    def fake_step(action):
+        sent_actions.append(np.asarray(action).copy())
+        return np.zeros(30, dtype=np.float32), 0.0, False, False, {"base_collision_blocked": False}
+
+    env.step = fake_step
+    result = env.navigate_to((0.4, -0.2), max_steps=4)
+    assert result["status"] == "reached_goal"
+    assert result["steps"] == 1
+    assert len(sent_actions) == 2
+    assert np.allclose(sent_actions[0][:3], [0.4, -0.2, 0.0])
+    assert np.count_nonzero(sent_actions[-1]) == 0
+
+
+def test_navigation_mission_rejects_invalid_limits_and_goal():
+    env = object.__new__(GodotReachEnv)
+    with pytest.raises(ValueError):
+        env.navigate_to((0.0, 0.0), max_steps=0)
+    with pytest.raises(ValueError):
+        env.navigate_to((float("nan"), 0.0))
 
 
 def test_godot_training_project_live_bridge():
@@ -83,8 +115,6 @@ def test_godot_training_project_live_bridge():
         assert estimate is not None
         assert np.allclose(estimate.position_camera_m, probe["camera_position_m"], atol=0.03)
 
-        # Place the training target at the active tool, allow one physics update,
-        # and verify that the Area3D contact sensor authorizes the grasp.
         env_a.reset(options={"target_at_tool": True})
         time.sleep(0.15)
         grasp = env_a.gripper_command("close")
@@ -95,7 +125,6 @@ def test_godot_training_project_live_bridge():
     finally:
         env_a.close()
         env_b.close()
-
 
 
 def test_godot_bridge_reuses_one_tcp_connection_for_multiple_requests():
@@ -186,7 +215,6 @@ def test_godot_training_environment_profiles_are_seeded_and_diverse():
         assert np.allclose(repeated, observations[3])
     finally:
         env.close()
-
 
 
 def test_dynamic_training_profile_moves_a_physics_obstacle():
