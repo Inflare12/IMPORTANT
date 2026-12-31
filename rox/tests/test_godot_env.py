@@ -82,6 +82,16 @@ def test_godot_training_project_live_bridge():
         estimate = estimate_camera_position(tuple(probe["pixel_center"]), float(probe["depth_m"]), intrinsics, depth_source=probe["source"])
         assert estimate is not None
         assert np.allclose(estimate.position_camera_m, probe["camera_position_m"], atol=0.03)
+
+        # Place the training target at the active tool, allow one physics update,
+        # and verify that the Area3D contact sensor authorizes the grasp.
+        env_a.reset(options={"target_at_tool": True})
+        time.sleep(0.15)
+        grasp = env_a.gripper_command("close")
+        assert grasp["verified"] is True
+        assert grasp["operation"] == "close"
+        release = env_a.gripper_command("open")
+        assert release["released"] is True
     finally:
         env_a.close()
         env_b.close()
