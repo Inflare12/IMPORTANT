@@ -113,6 +113,7 @@ class OccupancyGrid:
                 pose.x_m + world_dx * distance,
                 pose.z_m + world_dz * distance,
             )
+            hit_inside_map = has_return and endpoint is not None
             if endpoint is None:
                 # Clip a ray at the map boundary rather than inventing an endpoint.
                 max_distance = scan.range_max_m
@@ -131,10 +132,10 @@ class OccupancyGrid:
                 if endpoint is None:
                     continue
             ray_cells = list(self._line_cells(origin, endpoint))
-            free_cells = ray_cells[:-1] if has_return else ray_cells
+            free_cells = ray_cells[:-1] if hit_inside_map else ray_cells
             for col, row in free_cells:
                 self.cells[row][col] = self.FREE
-            if has_return:
+            if hit_inside_map:
                 occupied_endpoints.add(endpoint)
         # Apply obstacle endpoints after all free rays so a neighbouring ray
         # cannot erase an obstacle merely because both cross the same grid cell.
@@ -159,15 +160,37 @@ class OccupancyGrid:
         goal_world: tuple[float, float],
         *,
         allow_unknown: bool = False,
+        robot_radius_m: float = 0.35,
     ) -> list[tuple[float, float]] | None:
-        """Plan an 8-connected collision-safe path through observed free cells."""
+        """Plan an 8-connected path with circular footprint inflation."""
+        if not isfinite(robot_radius_m) or robot_radius_m < 0:
+            raise ValueError("Robot radius must be finite and non-negative.")
         start = self.world_to_cell(*start_world)
         goal = self.world_to_cell(*goal_world)
         if start is None or goal is None:
             raise ValueError("Start and goal must lie inside the occupancy grid.")
-        if not self.is_traversable(start, allow_unknown=allow_unknown):
-            return None
-        if not self.is_traversable(goal, allow_unknown=allow_unknown):
+        radius_cells = int(robot_radius_m / self.resolution_m + 0.999999)
+
+        def traversable_with_clearance(cell: tuple[int, int]) -> bool:
+            if not self.is_traversable(cell, allow_unknown=allow_unknown):
+                return False
+            if radius_cells == 0:
+                return True
+            col, row = cell
+            for dz in range(-radius_cells, radius_cells + 1):
+                for dx in range(-radius_cells, radius_cells + 1):
+                    if dx * dx + dz * dz > radius_cells * radius_cells:
+                        continue
+                    nearby = (col + dx, row + dz)
+                    if not (0 <= nearby[0] < self.width and 0 <= nearby[1] < self.height):
+                        return False
+                    if self.cells[nearby[1]][nearby[0]] == self.OCCUPIED:
+                        return False
+                    if self.cells[nearby[1]][nearby[0]] == self.UNKNOWN and not allow_unknown:
+                        return False
+            return True
+
+        if not traversable_with_clearance(start) or not traversable_with_clearance(goal):
             return None
         serial = count()
         frontier: list[tuple[float, int, tuple[int, int]]] = []
@@ -193,14 +216,14 @@ class OccupancyGrid:
                 neighbour = (current[0] + dx, current[1] + dz)
                 if not (0 <= neighbour[0] < self.width and 0 <= neighbour[1] < self.height):
                     continue
-                if not self.is_traversable(neighbour, allow_unknown=allow_unknown):
+                if not traversable_with_clearance(neighbour):
                     continue
                 if dx and dz:
                     side_a = (current[0] + dx, current[1])
                     side_b = (current[0], current[1] + dz)
-                    if not self.is_traversable(side_a, allow_unknown=allow_unknown):
+                    if not traversable_with_clearance(side_a):
                         continue
-                    if not self.is_traversable(side_b, allow_unknown=allow_unknown):
+                    if not traversable_with_clearance(side_b):
                         continue
                 candidate = current_cost + step_cost
                 if candidate >= costs.get(neighbour, float("inf")):
