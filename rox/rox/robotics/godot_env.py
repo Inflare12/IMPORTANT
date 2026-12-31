@@ -267,7 +267,7 @@ class GodotReachEnv(gym.Env):
             raise ValueError("goal_world_m must contain exactly two coordinates.")
         if not all(np.isfinite(float(value)) for value in goal_world_m):
             raise ValueError("Navigation goal coordinates must be finite.")
-        grid = grid or OccupancyGrid(120, 120, resolution_m=0.1, origin_x_m=-6.0, origin_z_m=-6.0)
+        grid = grid or OccupancyGrid(300, 300, resolution_m=0.1, origin_x_m=-15.0, origin_z_m=-15.0)
         controller = controller or AStarNavigationController(robot_radius_m=0.35)
         if not isinstance(grid, OccupancyGrid) or not isinstance(controller, AStarNavigationController):
             raise TypeError("Navigation requires an OccupancyGrid and AStarNavigationController.")
