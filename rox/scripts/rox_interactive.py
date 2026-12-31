@@ -434,6 +434,9 @@ def voice_loop(
                     if not command:
                         agent.say("I'm listening.")
                         continue
+                    if command in {"quit", "exit", "shutdown"}:
+                        agent.say("I will keep the simulation running. Press Ctrl+C in the terminal to shut down ROX.")
+                        continue
                     try:
                         pending.put_nowait(command)
                     except Full:
