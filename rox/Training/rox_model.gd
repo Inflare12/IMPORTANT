@@ -54,7 +54,7 @@ func _build_model() -> void:
 	capsule_mesh.radius = 0.28
 	capsule_mesh.height = 1.05
 	capsule.mesh = capsule_mesh
-	capsule.position.y = 0.55
+	capsule.position.y = 0.525
 	var shell_material := StandardMaterial3D.new()
 	shell_material.albedo_color = Color(0.72, 0.78, 0.84)
 	capsule.material_override = shell_material
