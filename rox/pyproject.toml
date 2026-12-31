@@ -19,6 +19,7 @@ server = ["stripe>=11,<12"]
 training = [
   "gymnasium>=1.0,<2",
   "numpy>=1.26,<3",
+  "PyYAML>=6,<7",
 ]
 rl = ["stable-baselines3>=2.5,<3"]
 speech = [
@@ -28,6 +29,7 @@ speech = [
 ]
 vision = [
   "ultralytics>=8.3,<9",
+  "PyYAML>=6,<7",
 ]
 
 [project.scripts]
