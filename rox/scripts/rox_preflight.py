@@ -57,7 +57,7 @@ def main() -> int:
                          str(args.model.resolve())))
     results.append(check("Pillow", importlib.util.find_spec("PIL") is not None, "required to decode Godot PNG frames"))
     results.append(check("YOLO package", importlib.util.find_spec("ultralytics") is not None,
-                         "install with: python -m pip install -e ".[vision]""))
+                         'install with: python -m pip install -e ".[vision]"'))
 
     speech_packages = all(importlib.util.find_spec(name) is not None for name in ("vosk", "sounddevice", "pyttsx3"))
     vosk_ok = args.vosk_model is not None and args.vosk_model.is_dir()
