@@ -2,6 +2,6 @@
 	path = external/godot_rl_agents
 	url = https://github.com/edbeeching/godot_rl_agents.git
 
-[submodule "external/openlive"]
-	path = external/openlive
-	url = https://github.com/katipally/openlive.git
+[submodule "external/open-llm-vtuber"]
+	path = external/open-llm-vtuber
+	url = https://github.com/Open-LLM-VTuber/Open-LLM-VTuber.git
