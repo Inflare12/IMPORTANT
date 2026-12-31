@@ -89,7 +89,7 @@ func scan() -> Dictionary:
 			distance = origin.distance_to(visual_endpoint)
 			hit_count += 1
 			if distance < range_min_m:
-				distance = 0.0
+				distance = range_min_m
 		else:
 			distance = range_max_m
 		ranges.append(distance)
