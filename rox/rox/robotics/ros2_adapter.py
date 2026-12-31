@@ -153,6 +153,9 @@ class Ros2TwistCommandSink:
             raise ValueError("ROS 2 Twist adapter supports base velocity only.")
         if command.deadman is not True:
             raise PermissionError("ROS 2 base command requires an active deadman.")
+        unsupported = set(command.base) - {"linear_x_m_s", "angular_z_rad_s"}
+        if unsupported:
+            raise ValueError(f"Unsupported ROS 2 base command fields: {sorted(unsupported)}")
         linear = command.base.get("linear_x_m_s", 0.0)
         angular = command.base.get("angular_z_rad_s", 0.0)
         if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not isfinite(v) for v in (linear, angular)):
