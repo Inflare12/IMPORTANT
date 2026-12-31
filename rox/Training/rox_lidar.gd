@@ -4,7 +4,7 @@ class_name ROXLidar2D
 ## Physics-backed planar LiDAR. Every return comes from Godot's active physics space.
 @export_range(0.1, 30.0, 0.1) var range_max_m: float = 6.0
 @export_range(0.05, 1.0, 0.01) var range_min_m: float = 0.12
-@export_range(0.25, 10.0, 0.25) var angular_resolution_deg: float = 2.0
+@export_range(0.25, 10.0, 0.25) var angular_resolution_deg: float = 1.0
 @export_flags_3d_physics var collision_mask: int = 1
 @export var visualize_scan: bool = true
 @export_range(1.0, 30.0, 1.0) var scan_rate_hz: float = 10.0
