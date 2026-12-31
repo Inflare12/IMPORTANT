@@ -26,6 +26,7 @@ from rox.robotics.multimodal import describe_perception
 from rox.robotics.task_planner import parse_task
 from rox.robotics.llm_task_planner import OllamaTaskPlanner, wait_for_ollama
 from rox.robotics.scene_tools import GodotSceneTools
+from rox.core.memory import MemoryItem, MemoryStore
 
 
 class ROXInteractive:
@@ -37,6 +38,7 @@ class ROXInteractive:
         self.ollama_model = ollama_model
         self.llm_planner = OllamaTaskPlanner(ollama_model, ollama_url)
         self.scene_tools = GodotSceneTools(env._request)
+        self.memory = MemoryStore(Path(__file__).resolve().parents[1])
         self.observation, _ = env.reset()
         self.speaker = None
         self._ollama_start_attempted = False
@@ -58,12 +60,18 @@ class ROXInteractive:
         return self.env._request("observe")
 
     def ask_local_model(self, question: str, state: dict) -> str | None:
+        saved_memories = [
+            {"kind": item.kind, "content": item.content, "updated_at": item.updated_at}
+            for item in self.memory.search(question, limit=5)
+        ]
         prompt = (
             "You are ROX, a robot inside a Godot simulation. Answer clearly and briefly. "
-            "Use only the supplied simulator state as facts. Do not claim to see objects, "
+            "Use only the supplied simulator state as current facts. Saved memories are historical "
+            "user-approved notes, not proof of current physical state. Do not claim to see objects, "
             "move, pick up, or deliver anything unless the state proves it. "
             "If asked to perform an unsupported action, say it is not implemented.\n"
             f"Simulator state: {json.dumps(state, ensure_ascii=False)}\n"
+            f"Relevant saved memories: {json.dumps(saved_memories, ensure_ascii=False)}\n"
             f"User: {question}"
         )
         payload = json.dumps({
@@ -164,6 +172,22 @@ class ROXInteractive:
         state = self.state()
         if command in {"quit", "exit"}:
             raise EOFError
+        if command.startswith("remember that "):
+            fact = text.strip()[len("remember that "):].strip()
+            if not fact:
+                self.say("Tell me the fact after 'remember that'.")
+                return
+            self.memory.add(MemoryItem(kind="user_fact", content=fact, source="interactive"))
+            self.say("Saved that to my local ROX memory.")
+            return
+        if command.startswith("what do you remember about "):
+            query = text.strip()[len("what do you remember about "):].strip()
+            matches = self.memory.search(query, limit=5)
+            if not matches:
+                self.say("I have no saved notes matching that.")
+            else:
+                self.say("Saved notes: " + " | ".join(item.content for item in matches))
+            return
         if command in {"help", "what can you do"}:
             self.say(
                 "I can report simulator state, inspect camera detections, move the base and three arms, "
