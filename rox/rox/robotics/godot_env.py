@@ -20,7 +20,7 @@ from rox.robotics.controller import RobotController
 from rox.robotics.runtime import RobotRuntime
 from rox.robotics.safety import SafetySupervisor
 from rox.robotics.sensors import LaserScan
-from rox.robotics.navigation import OccupancyGrid, Pose2D
+from rox.robotics.navigation import AStarNavigationController, NavigationCommand, OccupancyGrid, Pose2D
 
 
 class _GodotCommandSink:
@@ -224,6 +224,23 @@ class GodotReachEnv(gym.Env):
             if any(key not in payload for key in required):
                 raise RuntimeError("Godot spatial probe is missing calibrated measurements.")
         return payload
+
+    def plan_navigation_step(
+        self,
+        grid: OccupancyGrid,
+        controller: AStarNavigationController,
+        goal_world_m: tuple[float, float],
+    ) -> NavigationCommand | None:
+        """Fuse a fresh simulator LiDAR scan and produce the next bounded A-star command.
+
+        This method plans only; it does not bypass RobotController or directly
+        write motor commands. The returned world-axis action must pass through
+        the application's validated command path before execution.
+        """
+        if not isinstance(controller, AStarNavigationController):
+            raise TypeError("controller must be an AStarNavigationController.")
+        observation = self.update_navigation_map(grid)
+        return controller.update(grid, observation["pose"], goal_world_m)
 
     def update_navigation_map(self, grid: OccupancyGrid) -> dict[str, Any]:
         """Fuse a live LiDAR scan with simulator pose into an occupancy grid.
