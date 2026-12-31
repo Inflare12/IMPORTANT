@@ -259,7 +259,17 @@ class GodotReachEnv(gym.Env):
 
     def lidar_scan(self) -> LaserScan:
         """Capture a real physics-raycast scan from the running Godot simulation."""
-        payload = self._request("lidar.scan")
+        payload: dict[str, Any] | None = None
+        for _ in range(10):
+            try:
+                payload = self._request("lidar.scan")
+                break
+            except RuntimeError as exc:
+                if "No physics-frame LiDAR sample is available yet." not in str(exc):
+                    raise
+                time.sleep(0.02)
+        if payload is None:
+            raise TimeoutError("Godot did not publish a physics-frame LiDAR sample.")
         if payload.get("source") != "godot_physics_raycasts":
             raise RuntimeError("Godot did not identify the LiDAR source as physics raycasts.")
         ranges = payload.get("ranges_m")
