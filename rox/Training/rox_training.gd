@@ -236,6 +236,7 @@ func _rox_scene_observation() -> Dictionary:
 		"robot": {
 			"base_position_world_m": [chassis.global_position.x, chassis.global_position.y, chassis.global_position.z],
 			"base_yaw_rad": chassis.global_rotation.y,
+			"active_arm": active_arm,
 			"tool_positions_world_m": [
 				[tool_nodes[0].global_position.x, tool_nodes[0].global_position.y, tool_nodes[0].global_position.z],
 				[tool_nodes[1].global_position.x, tool_nodes[1].global_position.y, tool_nodes[1].global_position.z],
