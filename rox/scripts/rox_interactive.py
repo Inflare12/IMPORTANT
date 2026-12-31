@@ -247,7 +247,7 @@ def extract_wake_command(text: str, wake_word: str | None = "rox") -> str | None
     word = wake_word.strip().lower()
     if not word:
         raise ValueError("wake_word cannot be empty; use None to disable wake-word gating.")
-    pattern = r"^(?:(?:hey|okay|ok)\\s+)?" + re.escape(word) + r"\\b[\\s,:.!-]*(.*)$"
+    pattern = r"^(?:(?:hey|okay|ok)\s+)?" + re.escape(word) + r"\b[\s,:.!-]*(.*)$"
     match = re.match(pattern, normalized)
     return match.group(1).strip() if match else None
 
