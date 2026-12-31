@@ -145,6 +145,9 @@ func _rox_reset(options: Dictionary = {}) -> Dictionary:
 		target.global_position = origin + Vector3(randf_range(-0.28, 0.28), randf_range(-0.22, 0.22), randf_range(-0.28, 0.28))
 		target.freeze = false
 	last_distance = _active_distance()
+	# Force a fresh physics-frame sample after all reset transforms are applied.
+	if lidar_sensor != null and is_instance_valid(lidar_sensor):
+		lidar_sensor.invalidate_scan()
 	return {
 		"observation": _observation(),
 		"distance": last_distance,
