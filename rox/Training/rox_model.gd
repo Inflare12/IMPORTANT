@@ -167,8 +167,8 @@ func set_gripper_open(arm_index: int, is_open: bool) -> void:
 		return
 	gripper_open[arm_index] = is_open
 	var spread := 0.42 if is_open else 0.0
-	gripper_fingers[arm_index][0].rotation.x = -spread
-	gripper_fingers[arm_index][1].rotation.x = spread
+	gripper_fingers[arm_index][0].rotation.y = spread
+	gripper_fingers[arm_index][1].rotation.y = -spread
 
 func set_joint_angles(values: Array) -> void:
 	if values.size() != JOINT_COUNT:
