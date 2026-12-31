@@ -22,6 +22,17 @@ class Pose2D:
             raise ValueError("Navigation pose values must be finite.")
 
 
+@dataclass(frozen=True)
+class NavigationCommand:
+    """Normalized world-axis base command; action_x maps to Godot axis 0, action_z to axis 1."""
+
+    action_x: float
+    action_z: float
+    reached_goal: bool
+    waypoint_world_m: tuple[float, float] | None
+    path_world_m: tuple[tuple[float, float], ...]
+
+
 class OccupancyGrid:
     """2D occupancy map updated from measured LaserScan rays.
 
@@ -56,6 +67,7 @@ class OccupancyGrid:
         self.origin_x_m = float(origin_x_m)
         self.origin_z_m = float(origin_z_m)
         self.cells = [[self.UNKNOWN for _ in range(self.width)] for _ in range(self.height)]
+        self.revision = 0
 
     def world_to_cell(self, x_m: float, z_m: float) -> tuple[int, int] | None:
         if not isfinite(x_m) or not isfinite(z_m):
@@ -99,7 +111,6 @@ class OccupancyGrid:
         origin = self.world_to_cell(pose.x_m, pose.z_m)
         if origin is None:
             raise ValueError("Sensor pose lies outside the occupancy grid.")
-        occupied_updates = 0
         occupied_endpoints: set[tuple[int, int]] = set()
         for index, measured_range in enumerate(scan.ranges_m):
             angle = scan.angle_min_rad + index * scan.angle_increment_rad
@@ -140,6 +151,7 @@ class OccupancyGrid:
         # cannot erase an obstacle merely because both cross the same grid cell.
         for col, row in occupied_endpoints:
             self.cells[row][col] = self.OCCUPIED
+        self.revision += 1
         return len(occupied_endpoints)
 
     def is_traversable(self, cell: tuple[int, int], *, allow_unknown: bool = False) -> bool:
@@ -232,3 +244,75 @@ class OccupancyGrid:
                 heuristic = hypot(goal[0] - neighbour[0], goal[1] - neighbour[1])
                 heappush(frontier, (candidate + heuristic, next(serial), neighbour))
         return None
+
+
+class AStarPathFollower:
+    """Convert an A* path into bounded world-axis base commands."""
+
+    def __init__(self, path: Iterable[tuple[float, float]], *, tolerance_m: float = 0.08) -> None:
+        points = tuple((float(x), float(z)) for x, z in path)
+        if not points or any(not isfinite(value) for point in points for value in point):
+            raise ValueError("A path follower requires finite waypoints.")
+        if not isfinite(tolerance_m) or tolerance_m <= 0:
+            raise ValueError("Waypoint tolerance must be finite and positive.")
+        self.path = points
+        self.tolerance_m = tolerance_m
+        self._index = 0
+
+    def next_command(self, pose: Pose2D) -> NavigationCommand:
+        while self._index < len(self.path) - 1:
+            target = self.path[self._index]
+            if hypot(target[0] - pose.x_m, target[1] - pose.z_m) > self.tolerance_m:
+                break
+            self._index += 1
+        target = self.path[self._index]
+        dx = target[0] - pose.x_m
+        dz = target[1] - pose.z_m
+        distance = hypot(dx, dz)
+        if self._index == len(self.path) - 1 and distance <= self.tolerance_m:
+            return NavigationCommand(0.0, 0.0, True, target, self.path)
+        scale = max(abs(dx), abs(dz))
+        if scale <= 1e-9:
+            return NavigationCommand(0.0, 0.0, False, target, self.path)
+        return NavigationCommand(
+            max(-1.0, min(1.0, dx / scale)),
+            max(-1.0, min(1.0, dz / scale)),
+            False,
+            target,
+            self.path,
+        )
+
+
+class AStarNavigationController:
+    """Replan on map revisions and produce the next bounded base command."""
+
+    def __init__(self, *, robot_radius_m: float = 0.35, waypoint_tolerance_m: float = 0.08) -> None:
+        if not isfinite(robot_radius_m) or robot_radius_m < 0:
+            raise ValueError("Robot radius must be finite and non-negative.")
+        self.robot_radius_m = robot_radius_m
+        self.waypoint_tolerance_m = waypoint_tolerance_m
+        self._goal: tuple[float, float] | None = None
+        self._grid_revision = -1
+        self._follower: AStarPathFollower | None = None
+
+    def update(
+        self,
+        grid: OccupancyGrid,
+        pose: Pose2D,
+        goal_world: tuple[float, float],
+    ) -> NavigationCommand | None:
+        goal = (float(goal_world[0]), float(goal_world[1]))
+        if not all(isfinite(value) for value in goal):
+            raise ValueError("Navigation goal must contain finite coordinates.")
+        if self._follower is None or self._goal != goal or self._grid_revision != grid.revision:
+            path = grid.plan_astar(
+                (pose.x_m, pose.z_m),
+                goal,
+                robot_radius_m=self.robot_radius_m,
+            )
+            self._goal = goal
+            self._grid_revision = grid.revision
+            self._follower = AStarPathFollower(path, tolerance_m=self.waypoint_tolerance_m) if path else None
+        if self._follower is None:
+            return None
+        return self._follower.next_command(pose)
