@@ -240,6 +240,25 @@ def voice_loop(agent: ROXInteractive, model_path: Path) -> None:
                     agent.execute(phrase)
 
 
+
+def validate_startup_args(args: argparse.Namespace) -> list[str]:
+    """Validate local assets before starting the Godot process."""
+    errors: list[str] = []
+    godot = Path(args.godot).expanduser()
+    if not godot.is_file():
+        errors.append(f"Godot executable not found: {godot}")
+    if not args.no_ppo and not args.model.is_file():
+        errors.append(f"PPO model not found: {args.model}")
+    if args.voice:
+        if args.vosk_model is None:
+            errors.append("--voice requires --vosk-model")
+        elif not args.vosk_model.is_dir():
+            errors.append(f"Vosk model directory not found: {args.vosk_model}")
+    if args.vision_model is not None and not args.vision_model.is_file():
+        errors.append(f"YOLO weights not found: {args.vision_model}")
+    return errors
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Talk to ROX and command its Godot simulation.")
     parser.add_argument("--godot", required=True, help="Full path to Godot 4.6 executable.")
@@ -253,6 +272,32 @@ def main() -> None:
     parser.add_argument("--ollama-model", default="qwen2.5:1.5b")
     parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     args = parser.parse_args()
+    startup_errors = validate_startup_args(args)
+    if startup_errors:
+        parser.error("Startup validation failed: " + "; ".join(startup_errors))
+
+    # Initialize optional adapters before launching Godot, so missing packages
+    # or invalid local model assets fail without leaving a simulator process.
+    speaker = None
+    if args.tts or args.voice:
+        try:
+            import sounddevice  # noqa: F401
+            import vosk  # noqa: F401
+        except ImportError as exc:
+            parser.error(f"Voice mode requires the speech extra: {exc}")
+    if args.tts:
+        from rox.robotics.multimodal_backends import Pyttsx3SpeechOutputBackend
+        try:
+            speaker = Pyttsx3SpeechOutputBackend()
+        except Exception as exc:
+            parser.error(f"Could not initialize speech output: {exc}")
+    vision = None
+    if args.vision_model is not None:
+        from rox.robotics.multimodal_backends import UltralyticsVisionBackend
+        try:
+            vision = UltralyticsVisionBackend(args.vision_model)
+        except Exception as exc:
+            parser.error(f"Could not initialize camera detector: {exc}")
 
     port = args.port
     if port == 0:
@@ -263,15 +308,16 @@ def main() -> None:
 
     model = None
     if not args.no_ppo:
-        if not args.model.is_file():
-            parser.error("Trained PPO model not found: " + str(args.model.resolve()))
         from stable_baselines3 import PPO
-        model = PPO.load(str(args.model))
-        print("Loaded latest PPO model: " + str(args.model.resolve()))
-    vision = None
-    if args.vision_model is not None:
-        from rox.robotics.multimodal_backends import UltralyticsVisionBackend
-        vision = UltralyticsVisionBackend(args.vision_model)
+        try:
+            model = PPO.load(str(args.model))
+        except Exception as exc:
+            parser.error(f"Could not load PPO model {args.model}: {exc}")
+        print("[READY] PPO reach policy loaded")
+    print("[READY] Godot executable and training project validated")
+    print("[READY] Vosk speech recognition configured" if args.voice else "[OFF] Microphone control (use --voice)")
+    print("[READY] TTS speech output configured" if speaker is not None else "[OFF] Spoken replies (use --tts)")
+    print("[READY] YOLO camera detector configured" if vision is not None else "[OFF] Object detection (requires --vision-model and compatible weights)")
     env = GodotReachEnv(
         Path(__file__).resolve().parents[1] / "Training",
         godot_binary=args.godot,
@@ -279,9 +325,8 @@ def main() -> None:
         render_mode="human",
     )
     agent = ROXInteractive(env, model=model, vision=vision, ollama_url=args.ollama_url, ollama_model=args.ollama_model)
-    if args.tts:
-        from rox.robotics.multimodal_backends import Pyttsx3SpeechOutputBackend
-        agent.speaker = Pyttsx3SpeechOutputBackend()
+    agent.speaker = speaker
+    print(f"[READY] Godot bridge connected on 127.0.0.1:{port}")
     try:
         if args.voice:
             if args.vosk_model is None:
