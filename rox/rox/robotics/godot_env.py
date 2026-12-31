@@ -239,8 +239,14 @@ class GodotReachEnv(gym.Env):
             range_min_m=float(payload.get("range_min_m", float("nan"))),
             range_max_m=float(payload.get("range_max_m", float("nan"))),
         )
-        if payload.get("ray_count") != len(scan.ranges_m):
+        ray_count = payload.get("ray_count")
+        hit_count = payload.get("hit_count")
+        if isinstance(ray_count, bool) or not isinstance(ray_count, int) or ray_count != len(scan.ranges_m):
             raise RuntimeError("Godot LiDAR ray count does not match its sample array.")
+        if isinstance(hit_count, bool) or not isinstance(hit_count, int) or not 0 <= hit_count <= ray_count:
+            raise RuntimeError("Godot LiDAR hit count is outside the scan bounds.")
+        if any(value > scan.range_max_m for value in scan.ranges_m):
+            raise RuntimeError("Godot LiDAR returned a distance beyond its configured maximum.")
         return scan
 
     @staticmethod
