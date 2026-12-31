@@ -28,11 +28,12 @@ func _build_model() -> void:
 	add_child(chassis)
 	var body_shape := CollisionShape3D.new()
 	var body_box := BoxShape3D.new()
-	body_box.size = Vector3(0.72, 0.28, 0.62)
+	body_box.size = Vector3(0.78, 0.25, 0.68)
 	body_shape.shape = body_box
-	body_shape.position.y = 0.22
+	body_shape.position.y = 0.20
 	chassis.add_child(body_shape)
-	_add_box(chassis, "ChassisShell", Vector3(0.72, 0.28, 0.62), Vector3(0, 0.22, 0), Color(0.12, 0.16, 0.22))
+	_add_box(chassis, "ChassisShell", Vector3(0.82, 0.25, 0.72), Vector3(0, 0.20, 0), Color(0.08, 0.13, 0.19))
+	_add_box(chassis, "FrontBumper", Vector3(0.72, 0.07, 0.08), Vector3(0, 0.28, 0.38), Color(0.18, 0.48, 0.62))
 	for x in [-0.31, 0.31]:
 		for z in [-0.29, 0.29]:
 			var wheel := MeshInstance3D.new()
@@ -56,10 +57,10 @@ func _build_model() -> void:
 	_add_cylinder(turret, "RotatingTurntable", 0.25, 0.16, Vector3(0, -0.08, 0), Color(0.20, 0.25, 0.31))
 	var capsule := MeshInstance3D.new()
 	var capsule_mesh := CapsuleMesh.new()
-	capsule_mesh.radius = 0.28
-	capsule_mesh.height = 1.05
+	capsule_mesh.radius = 0.30
+	capsule_mesh.height = 1.18
 	capsule.mesh = capsule_mesh
-	capsule.position.y = 0.525
+	capsule.position.y = 0.70
 	var shell_material := StandardMaterial3D.new()
 	shell_material.albedo_color = Color(0.72, 0.78, 0.84)
 	capsule.material_override = shell_material
@@ -77,14 +78,23 @@ func _build_model() -> void:
 	_add_cylinder(antenna, "Stalk", 0.025, 0.38, Vector3(0, 0.19, 0), Color(0.16, 0.2, 0.25))
 	_add_box(antenna, "HeadCameraHousing", Vector3(0.16, 0.1, 0.12), Vector3(0, 0.42, 0), Color(0.08, 0.12, 0.18))
 	var head_camera := Camera3D.new()
-	head_camera.name = "HeadCamera3D"
+	head_camera.name = "TopCamera"
+	head_camera.cull_mask = 1
 	head_camera.position = Vector3(0, 0.42, 0.09)
 	head_camera.fov = 72.0
 	antenna.add_child(head_camera)
 
-	var left := _build_arm(turret, "UpperArmLeft", Vector3(0.23, 0.96, -0.22), [0.34, 0.29, 0.18], 5)
-	var right := _build_arm(turret, "UpperArmRight", Vector3(0.23, 0.96, 0.22), [0.34, 0.29, 0.18], 5)
-	var floor_arm := _build_arm(chassis, "FloorArm", Vector3(0.12, 0.35, 0.31), [0.27, 0.22, 0.16], 4)
+	var middle_camera := Camera3D.new()
+	middle_camera.name = "MiddleCamera"
+	middle_camera.position = Vector3(0, 0.88, 0.315)
+	middle_camera.rotation.x = -0.10
+	middle_camera.fov = 72.0
+	middle_camera.cull_mask = 1
+	turret.add_child(middle_camera)
+
+	var left := _build_arm(turret, "UpperArmLeft", Vector3(-0.31, 0.98, -0.02), [0.34, 0.29, 0.18], 5, PI, false)
+	var right := _build_arm(turret, "UpperArmRight", Vector3(0.31, 0.98, -0.02), [0.34, 0.29, 0.18], 5, 0.0, false)
+	var floor_arm := _build_arm(chassis, "FloorArm", Vector3(0.16, 0.36, 0.30), [0.28, 0.23, 0.17], 4, -PI / 2.0, true)
 	for item in [left, right, floor_arm]:
 		for joint in item.joints:
 			joint_nodes.append(joint)
@@ -100,10 +110,11 @@ func _build_model() -> void:
 	joint_angles[14] = -0.5
 	_apply_joint_angles()
 
-func _build_arm(parent: Node3D, arm_name: String, mount: Vector3, lengths: Array, dof: int) -> Dictionary:
+func _build_arm(parent: Node3D, arm_name: String, mount: Vector3, lengths: Array, dof: int, base_yaw: float, camera_enabled: bool) -> Dictionary:
 	var root := Node3D.new()
 	root.name = arm_name
 	root.position = mount
+	root.rotation.y = base_yaw
 	parent.add_child(root)
 	var joints: Array[Node3D] = []
 	var current: Node3D = root
@@ -144,10 +155,14 @@ func _build_arm(parent: Node3D, arm_name: String, mount: Vector3, lengths: Array
 	grasp_shape.shape = grasp_sphere
 	grasp_sensor.add_child(grasp_shape)
 	current.add_child(grasp_sensor)
-	var camera := Camera3D.new()
-	camera.name = "WristCamera"
-	camera.position = Vector3(0.06, 0.08, 0.08)
-	current.add_child(camera)
+	if camera_enabled:
+		var camera := Camera3D.new()
+		camera.name = "LowerArmCamera"
+		camera.position = Vector3(0.02, 0.08, 0.04)
+		camera.rotation.x = -0.18
+		camera.fov = 72.0
+		camera.cull_mask = 1
+		current.add_child(camera)
 	return {"joints": joints, "tool": tool, "grasp_sensor": grasp_sensor, "fingers": [finger_a, finger_b]}
 
 func _add_box(parent: Node3D, node_name: String, size: Vector3, offset: Vector3, color: Color) -> void:
