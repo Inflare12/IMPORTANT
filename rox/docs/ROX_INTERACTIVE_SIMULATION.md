@@ -25,6 +25,16 @@ Speak commands such as `move forward`, `go straight`, `move ahead`, `reverse`, `
 
 Voice recognition uses the Vosk English model and the default Windows microphone. TTS uses the default Windows speech output. General questions are answered by the configured local Ollama model.
 
+## Startup validation
+
+The interactive launcher validates the Godot executable, PPO file, Vosk model
+directory, and optional YOLO weights before starting the simulator. Speech
+packages, TTS initialization, and YOLO model loading are also checked before
+Godot launches. This prevents a missing local asset or optional dependency
+from leaving an unnecessary simulator process running. Startup prints which
+interactive components are configured; a configured component is not proof of
+end-to-end microphone, speaker, or camera accuracy.
+
 ## Current limitations
 
 The PPO model is a reach-target policy, not a general task-solving brain. The voice layer transcribes commands and routes supported intents. The current command planner executes bounded base, turret, and arm-joint motion sequences. It does not yet provide object localization, collision-aware path planning, gripper actuation/contact, verified pickup, or delivery; those tasks must be reported as unsupported rather than claimed complete. YOLO perception requires a compatible trained weights file passed with `--vision-model`.
