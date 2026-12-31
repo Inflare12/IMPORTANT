@@ -109,6 +109,8 @@ func _build_training_world() -> void:
 	target = RigidBody3D.new()
 	target.name = "TrainingTarget"
 	target.mass = 0.12
+	target.collision_layer = 1
+	target.collision_mask = 1
 	target.linear_damp = 0.15
 	target.angular_damp = 0.2
 	var target_shape := CollisionShape3D.new()
