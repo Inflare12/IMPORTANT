@@ -184,3 +184,12 @@ def test_navigation_mission_executor_stops_after_repeated_collision_blocks():
     assert result["steps"] == 3
     assert len(sent) == 4
     assert not sent[-1].any()
+
+
+
+def test_navigation_mission_rejects_goal_outside_map_without_moving():
+    env = object.__new__(GodotReachEnv)
+    grid = OccupancyGrid(40, 40, resolution_m=0.1, origin_x_m=-2.0, origin_z_m=-2.0)
+    controller = AStarNavigationController(robot_radius_m=0.0)
+    result = env.navigate_to((20.0, 20.0), grid=grid, controller=controller)
+    assert result == {"status": "goal_outside_map", "steps": 0}
