@@ -20,7 +20,7 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def _build_worker(project: str, godot: str, weights: str, seed: int, port: int):
+def _build_worker(project: str, godot: str, weights: str, seed: int, port: int, profile_index: int):
     """Build inside the child process; never share a Godot process between workers."""
     detector = UltralyticsVisionBackend(Path(weights))
     raw_env = GodotReachEnv(
@@ -28,6 +28,7 @@ def _build_worker(project: str, godot: str, weights: str, seed: int, port: int):
         godot_binary=godot,
         port=port,
         render_mode="human",
+        default_reset_options={"profile_index": profile_index},
     )
     return VisionReachEnv(raw_env, detector)
 
@@ -70,11 +71,12 @@ def main() -> None:
 
     ports = [_free_port() for _ in range(args.n_envs)]
     env_fns = [
-        partial(_build_worker, project, godot, str(weights), args.seed + i * 1009, ports[i])
+        partial(_build_worker, project, godot, str(weights), args.seed + i * 1009, ports[i], (i + 2) % 13)
         for i in range(args.n_envs)
     ]
     # Spawn is required on Windows. Each worker owns a separate Godot scene,
-    # bridge port, target, obstacle layout and episode stream.
+    # bridge port, target, obstacle layout and episode stream. Each worker is
+    # pinned to one profile across resets, so it does not teleport between areas.
     env = VecMonitor(SubprocVecEnv(env_fns, start_method="spawn"))
     env.seed(args.seed)
     try:
