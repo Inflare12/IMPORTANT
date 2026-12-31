@@ -242,6 +242,92 @@ class GodotReachEnv(gym.Env):
         observation = self.update_navigation_map(grid)
         return controller.update(grid, observation["pose"], goal_world_m)
 
+    def navigate_to(
+        self,
+        goal_world_m: tuple[float, float],
+        *,
+        grid: OccupancyGrid | None = None,
+        controller: AStarNavigationController | None = None,
+        max_steps: int = 200,
+        cancel_event: Any | None = None,
+        scan_timeout_s: float = 0.5,
+    ) -> dict[str, Any]:
+        """Execute a bounded, simulation-only LiDAR/A* navigation mission.
+
+        Each control step is replanned from a new physics-frame LiDAR scan and
+        passes through the existing Gym/runtime safety command path. Pose still
+        comes from Godot simulator ground truth; this is not a physical-robot
+        driver or a SLAM implementation.
+        """
+        if isinstance(max_steps, bool) or not isinstance(max_steps, int) or not 1 <= max_steps <= 250:
+            raise ValueError("max_steps must be an integer between 1 and 250.")
+        if not np.isfinite(scan_timeout_s) or scan_timeout_s <= 0:
+            raise ValueError("scan_timeout_s must be finite and positive.")
+        if not isinstance(goal_world_m, (tuple, list)) or len(goal_world_m) != 2:
+            raise ValueError("goal_world_m must contain exactly two coordinates.")
+        if not all(np.isfinite(float(value)) for value in goal_world_m):
+            raise ValueError("Navigation goal coordinates must be finite.")
+        grid = grid or OccupancyGrid(120, 120, resolution_m=0.1, origin_x_m=-6.0, origin_z_m=-6.0)
+        controller = controller or AStarNavigationController(robot_radius_m=0.35)
+        if not isinstance(grid, OccupancyGrid) or not isinstance(controller, AStarNavigationController):
+            raise TypeError("Navigation requires an OccupancyGrid and AStarNavigationController.")
+
+        zero_action = np.zeros(18, dtype=np.float32)
+        previous_sequence: int | None = None
+        consecutive_collisions = 0
+        for step_index in range(max_steps):
+            if cancel_event is not None and cancel_event.is_set():
+                self.step(zero_action)
+                return {"status": "cancelled", "steps": step_index}
+
+            if previous_sequence is not None:
+                deadline = time.monotonic() + scan_timeout_s
+                while True:
+                    scan = self.read_scan()
+                    if scan.sequence > previous_sequence:
+                        break
+                    if time.monotonic() >= deadline:
+                        self.step(zero_action)
+                        return {"status": "sensor_stale", "steps": step_index}
+                    time.sleep(0.02)
+
+            command = self.plan_navigation_step(grid, controller, (float(goal_world_m[0]), float(goal_world_m[1])))
+            current_scan = self.read_scan()
+            previous_sequence = current_scan.sequence
+            if command is None:
+                self.step(zero_action)
+                return {"status": "no_safe_path", "steps": step_index}
+            if command.reached_goal:
+                self.step(zero_action)
+                return {
+                    "status": "reached_goal",
+                    "steps": step_index,
+                    "path_world_m": command.path_world_m,
+                    "waypoint_world_m": command.waypoint_world_m,
+                }
+
+            action = zero_action.copy()
+            action[0] = command.action_x
+            action[1] = command.action_z
+            _, _, terminated, truncated, info = self.step(action)
+            if info.get("base_collision_blocked", False):
+                consecutive_collisions += 1
+                if consecutive_collisions >= 3:
+                    self.step(zero_action)
+                    return {"status": "blocked_by_collision", "steps": step_index + 1}
+            else:
+                consecutive_collisions = 0
+            if terminated or truncated:
+                return {
+                    "status": "training_episode_ended",
+                    "steps": step_index + 1,
+                    "terminated": bool(terminated),
+                    "truncated": bool(truncated),
+                }
+
+        self.step(zero_action)
+        return {"status": "step_limit", "steps": max_steps}
+
     def update_navigation_map(self, grid: OccupancyGrid) -> dict[str, Any]:
         """Fuse a live LiDAR scan with simulator pose into an occupancy grid.
 
