@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import time
+from threading import Lock
 from pathlib import Path
 from typing import Any
 
@@ -80,9 +81,11 @@ class Pyttsx3SpeechOutputBackend:
         self.engine = pyttsx3.init()
         self.engine.setProperty("rate", rate)
         self.engine.setProperty("volume", max(0.0, min(1.0, volume)))
+        self._lock = Lock()
 
     def speak(self, text: str) -> None:
         if not text.strip():
             raise ValueError("TTS text cannot be empty")
-        self.engine.say(text)
-        self.engine.runAndWait()
+        with self._lock:
+            self.engine.say(text)
+            self.engine.runAndWait()
