@@ -77,7 +77,7 @@ class ControlLeaseManager:
         lease = self._lease
         if lease is None:
             return False
-        if self._clock() >= lease.expires_at:
+        if self._now_locked() >= lease.expires_at:
             self._lease = None
             return False
         return lease.token == token
