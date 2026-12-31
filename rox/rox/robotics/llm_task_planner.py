@@ -51,6 +51,7 @@ Rules:
   object search, or any capability not represented by the allowed actions, return {"steps":[]}.
 - Do not turn questions or conversation into movement.
 - Resolve ordinary paraphrases and multi-part instructions by meaning, not exact phrase matching.
+- Speech recognition may mishear the wake name ROX as a similar short word; treat a likely wake-name prefix as addressing ROX, not as the requested action.
 - No markdown, prose, actuator numbers, or additional keys.
 """
 
