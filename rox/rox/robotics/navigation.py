@@ -308,6 +308,11 @@ class AStarNavigationController:
         goal = (float(goal_world[0]), float(goal_world[1]))
         if not all(isfinite(value) for value in goal):
             raise ValueError("Navigation goal must contain finite coordinates.")
+        if hypot(pose.x_m - goal[0], pose.z_m - goal[1]) <= self.waypoint_tolerance_m:
+            self._goal = goal
+            self._grid_revision = grid.revision
+            self._follower = None
+            return NavigationCommand(0.0, 0.0, True, goal, ((pose.x_m, pose.z_m),))
         if self._follower is None or self._goal != goal or self._grid_revision != grid.revision:
             path = grid.plan_astar(
                 (pose.x_m, pose.z_m),
