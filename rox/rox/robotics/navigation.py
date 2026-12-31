@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from heapq import heappop, heappush
 from itertools import count
-from math import cos, hypot, isfinite, sin
+from math import cos, floor, hypot, isfinite, sin
 from typing import Iterable
 
 from rox.robotics.sensors import LaserScan
@@ -60,8 +60,8 @@ class OccupancyGrid:
     def world_to_cell(self, x_m: float, z_m: float) -> tuple[int, int] | None:
         if not isfinite(x_m) or not isfinite(z_m):
             raise ValueError("World coordinates must be finite.")
-        col = int((x_m - self.origin_x_m) / self.resolution_m)
-        row = int((z_m - self.origin_z_m) / self.resolution_m)
+        col = floor((x_m - self.origin_x_m) / self.resolution_m)
+        row = floor((z_m - self.origin_z_m) / self.resolution_m)
         if 0 <= col < self.width and 0 <= row < self.height:
             return col, row
         return None
@@ -116,7 +116,6 @@ class OccupancyGrid:
             hit_inside_map = has_return and endpoint is not None
             if endpoint is None:
                 # Clip a ray at the map boundary rather than inventing an endpoint.
-                max_distance = scan.range_max_m
                 low, high = 0.0, distance
                 for _ in range(24):
                     middle = (low + high) * 0.5
