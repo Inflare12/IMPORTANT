@@ -54,9 +54,9 @@ def test_live_godot_lidar_uses_physics_raycasts():
     try:
         env.reset(seed=19)
         scan = env.lidar_scan()
-        assert len(scan.ranges_m) == 181
+        assert len(scan.ranges_m) == 361
         assert scan.angle_min_rad == pytest.approx(-3.141592653589793)
-        assert scan.angle_increment_rad == pytest.approx(2 * 3.141592653589793 / 180)
+        assert scan.angle_increment_rad == pytest.approx(2 * 3.141592653589793 / 360)
         assert all(0.0 <= value <= scan.range_max_m for value in scan.ranges_m)
         # The north obstacle is a real StaticBody3D with a BoxShape3D in Godot.
         assert scan.nearest_obstacle_m() is not None
