@@ -16,6 +16,7 @@ var joint_nodes: Array[Node3D] = []
 var tool_nodes: Array[Marker3D] = []
 var gripper_fingers: Array[Array] = []
 var gripper_open := [true, true, true]
+var last_base_collision_blocked := false
 
 func _ready() -> void:
 	_build_model()
@@ -207,6 +208,7 @@ func _rox_state() -> Dictionary:
 	return {
 		"base_position": [chassis.position.x, chassis.position.y, chassis.position.z],
 		"base_yaw": chassis.rotation.y,
+		"base_collision_blocked": last_base_collision_blocked,
 		"joint_angles": get_joint_angles()
 	}
 
@@ -221,9 +223,15 @@ func apply_control_action(values: Array) -> void:
 		if not is_finite(float(value)):
 			push_error("ROX control values must be finite.")
 			return
-	chassis.position.x = clampf(chassis.position.x + float(values[0]) * 0.02, -2.5, 2.5)
-	chassis.position.z = clampf(chassis.position.z + float(values[1]) * 0.02, -2.5, 2.5)
 	chassis.rotation.y = wrapf(chassis.rotation.y + float(values[2]) * 0.025, -PI, PI)
+	var requested_motion := Vector3(float(values[0]) * 0.02, 0.0, float(values[1]) * 0.02)
+	last_base_collision_blocked = false
+	if requested_motion.length_squared() > 0.0:
+		if chassis.test_move(chassis.global_transform, requested_motion):
+			last_base_collision_blocked = true
+		else:
+			chassis.global_position.x = clampf(chassis.global_position.x + requested_motion.x, -2.5, 2.5)
+			chassis.global_position.z = clampf(chassis.global_position.z + requested_motion.z, -2.5, 2.5)
 	var next_angles: Array = []
 	next_angles.append(clampf(joint_angles[0] + float(values[3]) * 1.8 * 0.05, -PI, PI))
 	for index in range(14):
