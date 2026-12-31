@@ -7,10 +7,14 @@ class_name ROXLidar2D
 @export_range(0.25, 10.0, 0.25) var angular_resolution_deg: float = 2.0
 @export_flags_3d_physics var collision_mask: int = 1
 @export var visualize_scan: bool = true
+@export_range(1.0, 30.0, 1.0) var scan_rate_hz: float = 10.0
 
 var robot_body: CollisionObject3D
 var _visual: MeshInstance3D
 var _last_ranges: Array[float] = []
+var _latest_scan: Dictionary = {}
+var _scan_elapsed_s := 0.0
+var _has_scan := false
 
 func _ready() -> void:
 	_visual = MeshInstance3D.new()
@@ -25,6 +29,19 @@ func _ready() -> void:
 
 func configure(body: CollisionObject3D) -> void:
 	robot_body = body
+
+func _physics_process(delta: float) -> void:
+	# Godot requires direct physics-space queries during the physics callback.
+	_scan_elapsed_s += delta
+	if not _has_scan or _scan_elapsed_s >= 1.0 / maxf(scan_rate_hz, 1.0):
+		_scan_elapsed_s = 0.0
+		_latest_scan = scan()
+		_has_scan = not _latest_scan.has("error")
+
+func latest_scan() -> Dictionary:
+	if not _has_scan:
+		return {"error": "No physics-frame LiDAR sample is available yet."}
+	return _latest_scan.duplicate(true)
 
 func scan() -> Dictionary:
 	if range_min_m < 0.0 or range_max_m <= range_min_m:
