@@ -169,11 +169,14 @@ def test_navigation_mission_executor_stops_after_repeated_collision_blocks():
     env.plan_navigation_step = lambda *_: NavigationCommand(
         1.0, 0.0, False, (1.0, 0.0), ((0.0, 0.0), (1.0, 0.0))
     )
-    sequence = iter((1, 2, 3))
-    env.read_scan = lambda: LaserScan.create(
-        [6.0], angle_min_rad=0.0, angle_increment_rad=1.0,
-        range_min_m=0.12, range_max_m=6.0, sequence=next(sequence),
-    )
+    sequence = [0]
+    def read_scan():
+        sequence[0] += 1
+        return LaserScan.create(
+            [6.0], angle_min_rad=0.0, angle_increment_rad=1.0,
+            range_min_m=0.12, range_max_m=6.0, sequence=sequence[0],
+        )
+    env.read_scan = read_scan
     sent = []
     env.step = lambda action: (
         sent.append(action.copy()) or (None, 0.0, False, False, {"base_collision_blocked": True})
