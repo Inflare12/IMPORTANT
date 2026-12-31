@@ -129,10 +129,30 @@ class ROXInteractive:
             raise EOFError
         if command in {"help", "what can you do"}:
             self.say(
-                "I can report simulator state and inspect simulator ground-truth objects, move the base, rotate the turret, "
-                "move the three arms, run short command sequences, and attempt the trained reach task. "
+                "I can report simulator state, inspect camera detections, move the base and three arms, "
+                "navigate to explicit simulator coordinates (for example: navigate to x=1.0 z=-2.0), "
+                "run short command sequences, and attempt the trained reach task. "
                 "Grasping and delivery are not implemented; camera detection needs --vision-model."
             )
+            return
+        navigation_goal = parse_navigation_goal(command)
+        if navigation_goal is not None:
+            self.say(
+                f"Starting a bounded simulator navigation mission to x={navigation_goal[0]:.2f}, "
+                f"z={navigation_goal[1]:.2f} metres."
+            )
+            result = self.env.navigate_to(
+                navigation_goal,
+                cancel_event=self._interrupt_requested,
+            )
+            self._interrupt_requested.clear()
+            status = result.get("status", "unknown")
+            if status == "reached_goal":
+                self.say(f"Navigation complete. Reached the requested simulator coordinates in {result.get('steps', 0)} steps.")
+            elif status == "cancelled":
+                self.say("Navigation cancelled. Base command stopped.")
+            else:
+                self.say(f"Navigation stopped safely: {status} after {result.get('steps', 0)} steps.")
             return
         if command in {"status", "where are you", "what are you doing", "report"}:
             self.say(json.dumps(state, ensure_ascii=False))
@@ -284,6 +304,21 @@ def pcm_rms(audio: bytes) -> float:
     if samples.size == 0:
         return 0.0
     return float(np.sqrt(np.mean(samples * samples)))
+
+
+def parse_navigation_goal(text: str) -> tuple[float, float] | None:
+    """Parse an explicit simulator coordinate goal; never guess named destinations."""
+    normalized = " ".join(text.lower().strip().split())
+    match = re.fullmatch(
+        r"(?:navigate|go|move) to x\\s*=?\\s*(-?\\d+(?:\\.\\d+)?)\\s*(?:,\\s*|\\s+)z\\s*=?\\s*(-?\\d+(?:\\.\\d+)?)",
+        normalized,
+    )
+    if match is None:
+        return None
+    x_m, z_m = float(match.group(1)), float(match.group(2))
+    if not np.isfinite(x_m) or not np.isfinite(z_m):
+        return None
+    return x_m, z_m
 
 
 def voice_loop(
