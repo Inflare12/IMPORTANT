@@ -37,7 +37,8 @@ func _build_model() -> void:
 			wheel_mesh.bottom_radius = 0.14
 			wheel_mesh.height = 0.09
 			wheel.mesh = wheel_mesh
-			wheel.position = Vector3(x, 0.16, z)
+			# Floor top is -0.03 m; wheel radius is 0.14 m, so center at 0.11 m for contact.
+			wheel.position = Vector3(x, 0.11, z)
 			wheel.rotation.z = PI / 2.0
 			var wheel_material := StandardMaterial3D.new()
 			wheel_material.albedo_color = Color(0.035, 0.04, 0.05)
