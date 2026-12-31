@@ -1,5 +1,3 @@
-from math import hypot
-
 import pytest
 
 from rox.robotics.navigation import OccupancyGrid, Pose2D
@@ -56,3 +54,10 @@ def test_grid_rejects_invalid_dimensions_and_out_of_bounds_pose():
     )
     with pytest.raises(ValueError, match="outside"):
         grid.update_scan(scan, Pose2D(-1.0, 0.0))
+
+
+
+def test_world_to_cell_rejects_coordinates_just_below_negative_origin():
+    grid = OccupancyGrid(10, 10, resolution_m=0.1, origin_x_m=0.0, origin_z_m=0.0)
+    assert grid.world_to_cell(-0.001, 0.5) is None
+    assert grid.world_to_cell(0.5, -0.001) is None
