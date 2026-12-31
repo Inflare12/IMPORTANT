@@ -1,6 +1,6 @@
 import pytest
 
-from rox.robotics.navigation import OccupancyGrid, Pose2D
+from rox.robotics.navigation import AStarNavigationController, AStarPathFollower, OccupancyGrid, Pose2D
 from rox.robotics.sensors import LaserScan
 
 
@@ -75,3 +75,33 @@ def test_astar_inflates_obstacles_for_robot_footprint():
     assert path is not None
     for x, z in path:
         assert (x * x + z * z) ** 0.5 > 0.25
+
+
+
+def test_astar_path_follower_outputs_bounded_axis_commands_and_finishes():
+    follower = AStarPathFollower(
+        [(0.0, 0.0), (0.0, -1.0), (1.0, -1.0)],
+        tolerance_m=0.1,
+    )
+    first = follower.next_command(Pose2D(0.0, 0.0))
+    assert first.action_x == 0.0
+    assert first.action_z == -1.0
+    assert not first.reached_goal
+    final = follower.next_command(Pose2D(1.0, -1.0))
+    assert final.reached_goal
+    assert final.action_x == 0.0 and final.action_z == 0.0
+
+
+def test_navigation_controller_replans_when_occupancy_map_revision_changes():
+    grid = OccupancyGrid(40, 40, resolution_m=0.1, origin_x_m=-2.0, origin_z_m=-2.0)
+    grid.cells = [[OccupancyGrid.FREE for _ in range(grid.width)] for _ in range(grid.height)]
+    controller = AStarNavigationController(robot_radius_m=0.0, waypoint_tolerance_m=0.05)
+    first = controller.update(grid, Pose2D(0.0, 0.0), (1.0, 0.0))
+    assert first is not None
+    assert -1.0 <= first.action_x <= 1.0
+    assert -1.0 <= first.action_z <= 1.0
+
+    grid.revision += 1  # Represents a newly fused sensor scan.
+    second = controller.update(grid, Pose2D(0.2, 0.0), (1.0, 0.0))
+    assert second is not None
+    assert second.path_world_m != first.path_world_m
