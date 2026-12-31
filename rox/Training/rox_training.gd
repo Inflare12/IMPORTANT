@@ -152,7 +152,34 @@ func _rox_state() -> Dictionary:
 func _rox_metrics() -> Dictionary:
 	return {"episode_steps": float(episode_steps), "distance_m": _active_distance(), "episode_reward": episode_reward}
 
-
+func _rox_scene_observation() -> Dictionary:
+	# This endpoint reports simulator ground truth, not camera/ML perception.
+	if target == null or chassis == null:
+		return {"available": false, "source": "godot_simulator_ground_truth", "objects": [], "reason": "Scene is not initialized."}
+	var objects: Array = [{
+		"id": "training_target",
+		"label": "training_target",
+		"kind": "mesh",
+		"position_world_m": [target.global_position.x, target.global_position.y, target.global_position.z],
+		"visible_in_tree": target.is_visible_in_tree(),
+		"graspable": false
+	}]
+	return {
+		"available": true,
+		"source": "godot_simulator_ground_truth",
+		"scene": get_tree().current_scene.name,
+		"robot": {
+			"base_position_world_m": [chassis.global_position.x, chassis.global_position.y, chassis.global_position.z],
+			"base_yaw_rad": chassis.global_rotation.y,
+			"tool_positions_world_m": [
+				[tool_nodes[0].global_position.x, tool_nodes[0].global_position.y, tool_nodes[0].global_position.z],
+				[tool_nodes[1].global_position.x, tool_nodes[1].global_position.y, tool_nodes[1].global_position.z],
+				[tool_nodes[2].global_position.x, tool_nodes[2].global_position.y, tool_nodes[2].global_position.z]
+			]
+		},
+		"objects": objects,
+		"limitations": ["Only the randomized training target is registered.", "Target is a visual mesh, not a physics body.", "This endpoint is simulator ground truth, not RGB perception."]
+	}
 
 func _rox_spatial_probe() -> Dictionary:
 	# Simulation-only ground truth for the known training target. This is not
