@@ -208,3 +208,22 @@ def test_lidar_minimum_range_is_a_valid_near_field_obstacle_return():
         range_max_m=6.0,
     )
     assert scan.nearest_obstacle_m() == pytest.approx(0.12)
+
+
+
+def test_live_godot_navigation_executes_short_open_route_from_lidar():
+    binary = os.environ.get("ROX_GODOT_BIN")
+    if not binary:
+        pytest.skip("Godot executable is not configured.")
+    project = Path(__file__).resolve().parents[1] / "Training"
+    env = GodotReachEnv(project, godot_binary=binary, port=5143)
+    try:
+        env.reset(seed=1)  # Office profile, with the route corridor clear.
+        state = env._request("state")
+        base = state["base_position"]
+        goal = (float(base[0]), float(base[2]) - 0.25)
+        result = env.navigate_to(goal, max_steps=80, scan_timeout_s=0.75)
+        assert result["status"] == "reached_goal", result
+        assert result["steps"] > 0
+    finally:
+        env.close()
