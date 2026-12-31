@@ -200,7 +200,7 @@ class GodotReachEnv(gym.Env):
             raise RuntimeError("Godot bridge returned invalid image data.") from exc
 
     def gripper_command(self, operation: str, arm: int | None = None) -> dict[str, Any]:
-        """Open or close one simulator gripper; Godot verifies close proximity."""
+        """Open or close one simulator gripper; Godot requires a tool-tip physics overlap to close."""
         normalized = operation.strip().lower()
         if normalized not in {"open", "close"}:
             raise ValueError("Gripper operation must be 'open' or 'close'.")
