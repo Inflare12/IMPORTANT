@@ -48,7 +48,7 @@ func _handle(peer: StreamPeerTCP, raw: String) -> void:
 		_reply(peer, parsed.get("id", 0), false, {}, "Unsupported protocol version")
 		return
 	var id = parsed.get("id", 0)
-	var result := _dispatch(str(parsed.get("method", "")), parsed.get("params", {}))
+	var result: Dictionary = await _dispatch(str(parsed.get("method", "")), parsed.get("params", {}))
 	_reply(peer, id, not result.has("error"), result if not result.has("error") else {}, str(result.get("error", "")))
 
 func _reply(peer: StreamPeerTCP, id, ok: bool, payload: Dictionary, error: String) -> void:
@@ -65,10 +65,14 @@ func _dispatch(method: String, params: Dictionary) -> Dictionary:
 		"spatial_probe": return _hook(root, "_rox_spatial_probe")
 		"lidar.scan": return _hook(root, "_rox_lidar_scan")
 		"capture":
-			var frame := root.get_viewport().get_texture().get_image()
-			if frame == null or frame.is_empty():
-				return {"error": "Viewport frame is not available."}
-			return {"png_base64": Marshalls.raw_to_base64(frame.save_png_to_buffer()), "width": frame.get_width(), "height": frame.get_height()}
+			# TCP requests can arrive between render frames. Wait for the renderer
+			# instead of returning an empty texture or pretending a frame exists.
+			for frame_index in range(3):
+				await RenderingServer.frame_post_draw
+				var frame := root.get_viewport().get_texture().get_image()
+				if frame != null and not frame.is_empty():
+					return {"png_base64": Marshalls.raw_to_base64(frame.save_png_to_buffer()), "width": frame.get_width(), "height": frame.get_height()}
+			return {"error": "Viewport frame is unavailable after three rendered frames. Start the project with a GUI renderer."}
 		"state": return _hook(root, "_rox_state")
 		"metrics": return _hook(root, "_rox_metrics")
 		"reset": return _call_hook(root, "_rox_reset", [params])
