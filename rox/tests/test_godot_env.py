@@ -2,6 +2,7 @@ import json
 import os
 import socket
 import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -173,5 +174,23 @@ def test_godot_training_environment_profiles_are_seeded_and_diverse():
         repeated, repeated_info = env.reset(seed=3)
         assert repeated_info["environment_profile"] == infos[3]["environment_profile"]
         assert np.allclose(repeated, observations[3])
+    finally:
+        env.close()
+
+
+
+def test_dynamic_training_profile_moves_a_physics_obstacle():
+    binary = os.environ.get("ROX_GODOT_BIN")
+    if not binary:
+        pytest.skip("Godot executable is not configured.")
+    project = Path(__file__).resolve().parents[1] / "Training"
+    env = GodotReachEnv(project, godot_binary=binary, port=5143)
+    try:
+        _, info = env.reset(seed=8)
+        assert info["environment_profile"] == "dynamic_obstacles"
+        before = env._request("state")["obstacle_positions_world_m"][0][0]
+        time.sleep(0.25)
+        after = env._request("state")["obstacle_positions_world_m"][0][0]
+        assert abs(after - before) > 0.01
     finally:
         env.close()
