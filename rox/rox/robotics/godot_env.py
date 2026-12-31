@@ -20,6 +20,7 @@ from rox.robotics.controller import RobotController
 from rox.robotics.runtime import RobotRuntime
 from rox.robotics.safety import SafetySupervisor
 from rox.robotics.sensors import LaserScan
+from rox.robotics.navigation import OccupancyGrid, Pose2D
 
 
 class _GodotCommandSink:
@@ -223,6 +224,34 @@ class GodotReachEnv(gym.Env):
             if any(key not in payload for key in required):
                 raise RuntimeError("Godot spatial probe is missing calibrated measurements.")
         return payload
+
+    def update_navigation_map(self, grid: OccupancyGrid) -> dict[str, Any]:
+        """Fuse a live LiDAR scan with simulator pose into an occupancy grid.
+
+        The pose is explicitly simulator ground truth; this is not SLAM or
+        hardware localization. The occupancy updates themselves use LiDAR rays.
+        """
+        if not isinstance(grid, OccupancyGrid):
+            raise TypeError("grid must be an OccupancyGrid.")
+        state = self._request("state")
+        position = state.get("base_position")
+        yaw = state.get("base_yaw")
+        if not isinstance(position, list) or len(position) != 3:
+            raise RuntimeError("Godot state is missing the robot base position.")
+        if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in position):
+            raise RuntimeError("Godot base position contains invalid coordinates.")
+        if isinstance(yaw, bool) or not isinstance(yaw, (int, float)):
+            raise RuntimeError("Godot state is missing a valid base yaw.")
+        pose = Pose2D(float(position[0]), float(position[2]), float(yaw))
+        scan = self.lidar_scan()
+        occupied = grid.update_scan(scan, pose)
+        return {
+            "pose_source": "godot_simulator_ground_truth",
+            "sensor_source": "godot_physics_raycasts",
+            "occupied_endpoints_updated": occupied,
+            "pose": pose,
+            "scan": scan,
+        }
 
     def lidar_scan(self) -> LaserScan:
         """Capture a real physics-raycast scan from the running Godot simulation."""
