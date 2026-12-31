@@ -10,7 +10,17 @@ const ACTION_COUNT := 18
 var target: RigidBody3D
 var held_by_arm := -1
 var training_camera: Camera3D
+var training_light: DirectionalLight3D
 var lidar_sensor
+var obstacle_bodies: Array[AnimatableBody3D] = []
+var obstacle_shapes: Array[BoxShape3D] = []
+var obstacle_meshes: Array[BoxMesh] = []
+var dynamic_obstacle: AnimatableBody3D
+var dynamic_obstacle_origin := Vector3.ZERO
+var dynamic_time_s := 0.0
+var environment_profile := "empty_indoor"
+var environment_seed := 0
+var environment_start_position := Vector3.ZERO
 var action := PackedFloat32Array()
 var active_arm := 0
 var episode_steps := 0
@@ -23,10 +33,15 @@ func _ready() -> void:
 	_build_training_world()
 	_rox_reset()
 
+func _physics_process(delta: float) -> void:
+	if dynamic_obstacle != null and is_instance_valid(dynamic_obstacle):
+		dynamic_time_s += delta
+		dynamic_obstacle.position.x = dynamic_obstacle_origin.x + sin(dynamic_time_s * 0.8) * 0.45
+
 func _build_training_world() -> void:
-	var light := DirectionalLight3D.new()
-	light.rotation = Vector3(-0.8, -0.5, 0.0)
-	add_child(light)
+	training_light = DirectionalLight3D.new()
+	training_light.rotation = Vector3(-0.8, -0.5, 0.0)
+	add_child(training_light)
 
 	training_camera = Camera3D.new()
 	training_camera.name = "TrainingCamera"
@@ -60,10 +75,13 @@ func _build_training_world() -> void:
 	floor_body.add_child(floor)
 	add_child(floor_body)
 
-	# Physical obstacles are part of the training world, not a synthetic sensor list.
-	_add_training_obstacle("LidarObstacleNorth", Vector3(0.0, 0.4, -1.5), Vector3(0.55, 0.8, 0.18))
-	_add_training_obstacle("LidarObstacleEast", Vector3(1.45, 0.4, 0.25), Vector3(0.18, 0.8, 0.65))
-	_add_training_obstacle("LidarObstacleWest", Vector3(-1.35, 0.4, -0.55), Vector3(0.18, 0.8, 0.55))
+	# A reusable bank of physical collision bodies is configured per seeded environment.
+	_add_training_obstacle("EnvironmentObstacle0", Vector3(0.0, 0.4, -1.5), Vector3(0.55, 0.8, 0.18))
+	_add_training_obstacle("EnvironmentObstacle1", Vector3(1.45, 0.4, 0.25), Vector3(0.18, 0.8, 0.65))
+	_add_training_obstacle("EnvironmentObstacle2", Vector3(-1.35, 0.4, -0.55), Vector3(0.18, 0.8, 0.55))
+	_add_training_obstacle("EnvironmentObstacle3", Vector3(0.8, 0.4, 1.4), Vector3(0.7, 0.8, 0.18))
+	_add_training_obstacle("EnvironmentObstacle4", Vector3(-0.8, 0.4, 1.7), Vector3(0.6, 0.8, 0.18))
+	_add_training_obstacle("EnvironmentObstacle5", Vector3(2.0, 0.4, -1.0), Vector3(0.18, 0.8, 0.7))
 
 	target = RigidBody3D.new()
 	target.name = "TrainingTarget"
@@ -93,8 +111,10 @@ func _rox_reset(options: Dictionary = {}) -> Dictionary:
 		held_by_arm = -1
 	for arm_index in range(ARM_COUNT):
 		set_gripper_open(arm_index, true)
-	if options.has("seed"):
-		seed(int(options["seed"]))
+	var selected_seed := int(options.get("seed", randi()))
+	seed(selected_seed)
+	environment_seed = selected_seed
+	_configure_training_environment(posmod(selected_seed, 10))
 	for index in range(JOINT_COUNT):
 		joint_angles[index] = 0.0
 	joint_angles[12] = -0.7
@@ -103,7 +123,7 @@ func _rox_reset(options: Dictionary = {}) -> Dictionary:
 	action = PackedFloat32Array()
 	for index in range(ACTION_COUNT):
 		action.append(0.0)
-	chassis.position = Vector3.ZERO
+	chassis.position = environment_start_position
 	chassis.rotation = Vector3.ZERO
 	turret.rotation = Vector3.ZERO
 	active_arm = randi_range(0, ARM_COUNT - 1)
@@ -124,7 +144,14 @@ func _rox_reset(options: Dictionary = {}) -> Dictionary:
 		target.global_position = origin + Vector3(randf_range(-0.28, 0.28), randf_range(-0.22, 0.22), randf_range(-0.28, 0.28))
 		target.freeze = false
 	last_distance = _active_distance()
-	return {"observation": _observation(), "distance": last_distance, "active_arm": active_arm}
+	return {
+		"observation": _observation(),
+		"distance": last_distance,
+		"active_arm": active_arm,
+		"environment_profile": environment_profile,
+		"environment_seed": environment_seed,
+		"obstacle_count": _active_obstacle_count()
+	}
 
 func _rox_command(params: Dictionary) -> Dictionary:
 	if terminated:
@@ -223,6 +250,8 @@ func _rox_state() -> Dictionary:
 		"steps": episode_steps,
 		"distance": _active_distance(),
 		"active_arm": active_arm,
+		"environment_profile": environment_profile,
+		"environment_seed": environment_seed,
 		"terminated": terminated,
 		"base_position": [chassis.position.x, chassis.position.y, chassis.position.z],
 		"base_yaw": chassis.rotation.y,
@@ -231,7 +260,13 @@ func _rox_state() -> Dictionary:
 	}
 
 func _rox_metrics() -> Dictionary:
-	return {"episode_steps": float(episode_steps), "distance_m": _active_distance(), "episode_reward": episode_reward}
+	return {
+		"episode_steps": float(episode_steps),
+		"distance_m": _active_distance(),
+		"episode_reward": episode_reward,
+		"environment_profile": environment_profile,
+		"environment_seed": environment_seed
+	}
 
 func _rox_scene_observation() -> Dictionary:
 	# This endpoint reports simulator ground truth, not camera/ML perception.
@@ -305,10 +340,76 @@ func _rox_lidar_scan() -> Dictionary:
 		return {"error": "ROX LiDAR sensor is not initialized."}
 	return lidar_sensor.latest_scan()
 
-func _add_training_obstacle(obstacle_name: String, obstacle_position: Vector3, obstacle_size: Vector3) -> void:
-	var body := StaticBody3D.new()
+func _configure_training_environment(profile_index: int) -> void:
+	var profiles: Array = [
+		{"name": "empty_indoor", "start": Vector3.ZERO, "light": Color(1.0, 0.98, 0.92),
+		 "positions": [], "sizes": []},
+		{"name": "office", "start": Vector3(-0.35, 0.0, 0.35), "light": Color(1.0, 0.98, 0.9),
+		 "positions": [Vector3(0.0, 0.4, -1.5), Vector3(1.45, 0.4, 0.25), Vector3(-1.35, 0.4, -0.55), Vector3(0.8, 0.4, 1.4)],
+		 "sizes": [Vector3(0.55, 0.8, 0.18), Vector3(0.18, 0.8, 0.65), Vector3(0.18, 0.8, 0.55), Vector3(0.7, 0.8, 0.18)]},
+		{"name": "hospital_corridor", "start": Vector3(0.0, 0.0, 2.6), "light": Color(0.82, 0.9, 1.0),
+		 "positions": [Vector3(-1.45, 0.4, 0.0), Vector3(1.45, 0.4, 0.0), Vector3(0.0, 0.4, -2.0)],
+		 "sizes": [Vector3(0.18, 0.8, 7.0), Vector3(0.18, 0.8, 7.0), Vector3(0.8, 0.8, 0.18)]},
+		{"name": "classroom", "start": Vector3(-2.1, 0.0, 2.1), "light": Color(1.0, 0.94, 0.78),
+		 "positions": [Vector3(-1.0, 0.4, 0.5), Vector3(0.0, 0.4, 0.5), Vector3(1.0, 0.4, 0.5), Vector3(-1.0, 0.4, -1.0), Vector3(0.0, 0.4, -1.0), Vector3(1.0, 0.4, -1.0)],
+		 "sizes": [Vector3(0.65, 0.8, 0.4), Vector3(0.65, 0.8, 0.4), Vector3(0.65, 0.8, 0.4), Vector3(0.65, 0.8, 0.4), Vector3(0.65, 0.8, 0.4), Vector3(0.65, 0.8, 0.4)]},
+		{"name": "warehouse", "start": Vector3(0.0, 0.0, 2.8), "light": Color(0.95, 0.9, 0.78),
+		 "positions": [Vector3(-2.0, 0.6, -1.0), Vector3(0.0, 0.6, -1.0), Vector3(2.0, 0.6, -1.0), Vector3(-1.0, 0.6, 1.0), Vector3(1.0, 0.6, 1.0)],
+		 "sizes": [Vector3(0.65, 1.2, 0.65), Vector3(0.65, 1.2, 0.65), Vector3(0.65, 1.2, 0.65), Vector3(0.65, 1.2, 0.65), Vector3(0.65, 1.2, 0.65)]},
+		{"name": "residential_room", "start": Vector3(-2.2, 0.0, 1.8), "light": Color(1.0, 0.82, 0.68),
+		 "positions": [Vector3(-0.8, 0.4, -0.5), Vector3(0.9, 0.4, -1.2), Vector3(1.7, 0.4, 0.8), Vector3(-1.5, 0.4, 1.5)],
+		 "sizes": [Vector3(1.0, 0.8, 0.35), Vector3(0.35, 0.8, 1.1), Vector3(0.35, 0.8, 0.9), Vector3(0.8, 0.8, 0.3)]},
+		{"name": "narrow_corridor", "start": Vector3(0.0, 0.0, 2.6), "light": Color(0.85, 0.88, 0.92),
+		 "positions": [Vector3(-0.78, 0.4, 0.0), Vector3(0.78, 0.4, 0.0)],
+		 "sizes": [Vector3(0.16, 0.8, 7.0), Vector3(0.16, 0.8, 7.0)]},
+		{"name": "obstacle_filled", "start": Vector3(0.0, 0.0, 2.5), "light": Color(0.9, 0.88, 0.82),
+		 "positions": [Vector3(-1.5, 0.4, -1.4), Vector3(0.0, 0.4, -1.0), Vector3(1.4, 0.4, -1.5), Vector3(-1.2, 0.4, 0.8), Vector3(0.3, 0.4, 1.0), Vector3(1.6, 0.4, 0.9)],
+		 "sizes": [Vector3(0.55, 0.8, 0.45), Vector3(0.45, 0.8, 0.55), Vector3(0.55, 0.8, 0.45), Vector3(0.5, 0.8, 0.45), Vector3(0.5, 0.8, 0.5), Vector3(0.45, 0.8, 0.55)]},
+		{"name": "dynamic_obstacles", "start": Vector3(0.0, 0.0, 2.5), "light": Color(0.86, 0.9, 0.95),
+		 "positions": [Vector3(0.0, 0.4, -1.2), Vector3(-1.5, 0.4, 0.2), Vector3(1.5, 0.4, 0.8)],
+		 "sizes": [Vector3(0.45, 0.8, 0.45), Vector3(0.18, 0.8, 0.7), Vector3(0.18, 0.8, 0.7)]},
+		{"name": "pickup_placement", "start": Vector3(0.0, 0.0, 0.0), "light": Color(0.96, 0.96, 0.96),
+		 "positions": [Vector3(0.0, 0.4, -1.5), Vector3(-1.5, 0.4, 0.2), Vector3(1.5, 0.4, 0.2)],
+		 "sizes": [Vector3(0.55, 0.8, 0.18), Vector3(0.18, 0.8, 0.65), Vector3(0.18, 0.8, 0.65)]}
+	]
+	var profile: Dictionary = profiles[clampi(profile_index, 0, profiles.size() - 1)]
+	environment_profile = str(profile["name"])
+	environment_start_position = profile["start"]
+	training_light.light_color = profile["light"]
+	var positions: Array = profile["positions"]
+	var sizes: Array = profile["sizes"]
+	dynamic_obstacle = null
+	dynamic_time_s = 0.0
+	for index in range(obstacle_bodies.size()):
+		var body := obstacle_bodies[index]
+		if index < positions.size():
+			body.position = positions[index]
+			body.visible = true
+			body.collision_layer = 1
+			body.collision_mask = 1
+			obstacle_shapes[index].size = sizes[index]
+			obstacle_meshes[index].size = sizes[index]
+		else:
+			body.position = Vector3(100.0 + index * 5.0, 0.4, 100.0)
+			body.visible = false
+			body.collision_layer = 0
+			body.collision_mask = 0
+	if environment_profile == "dynamic_obstacles" and not positions.is_empty():
+		dynamic_obstacle = obstacle_bodies[0]
+		dynamic_obstacle_origin = dynamic_obstacle.position
+
+func _active_obstacle_count() -> int:
+	var count := 0
+	for body in obstacle_bodies:
+		if body.visible and body.collision_layer != 0:
+			count += 1
+	return count
+
+func _add_training_obstacle(obstacle_name: String, obstacle_position: Vector3, obstacle_size: Vector3) -> AnimatableBody3D:
+	var body := AnimatableBody3D.new()
 	body.name = obstacle_name
 	body.position = obstacle_position
+	body.sync_to_physics = true
 	var collision := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = obstacle_size
@@ -323,3 +424,7 @@ func _add_training_obstacle(obstacle_name: String, obstacle_position: Vector3, o
 	mesh_node.material_override = material
 	body.add_child(mesh_node)
 	add_child(body)
+	obstacle_bodies.append(body)
+	obstacle_shapes.append(shape)
+	obstacle_meshes.append(mesh)
+	return body
