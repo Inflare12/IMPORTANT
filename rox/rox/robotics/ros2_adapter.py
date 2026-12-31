@@ -173,3 +173,121 @@ class Ros2TwistCommandSink:
         message.linear.x = 0.0
         message.angular.z = 0.0
         self.publisher.publish(message)
+
+
+def ros2_image_to_array(message: Any) -> Any:
+    """Decode common uncompressed ROS 2 Image encodings without cv_bridge."""
+    try:
+        import numpy as np
+    except ImportError as exc:
+        raise RuntimeError("NumPy is required for ROS 2 camera frames.") from exc
+    try:
+        height = int(message.height)
+        width = int(message.width)
+        step = int(message.step)
+        encoding = str(message.encoding).lower()
+        raw = message.data
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise ValueError("Malformed ROS 2 Image message.") from exc
+    channels_by_encoding = {
+        "mono8": 1, "8uc1": 1,
+        "rgb8": 3, "bgr8": 3, "8uc3": 3,
+        "rgba8": 4, "bgra8": 4, "8uc4": 4,
+    }
+    channels = channels_by_encoding.get(encoding)
+    if height <= 0 or width <= 0 or channels is None:
+        raise ValueError(f"Unsupported ROS 2 image dimensions or encoding: {encoding}")
+    row_bytes = width * channels
+    if step < row_bytes or not isinstance(raw, (bytes, bytearray, memoryview)):
+        raise ValueError("ROS 2 Image data or row stride is invalid.")
+    if len(raw) < height * step:
+        raise ValueError("ROS 2 Image data is shorter than its declared dimensions.")
+    rows = np.frombuffer(raw, dtype=np.uint8, count=height * step).reshape(height, step)
+    pixels = rows[:, :row_bytes].reshape(height, width, channels).copy()
+    return pixels[:, :, 0] if channels == 1 else pixels
+
+
+class Ros2ImageFrameSource:
+    """Freshness-checked camera frames fed by a ROS 2 Image subscription."""
+
+    def __init__(
+        self,
+        *,
+        max_age_s: float = 0.5,
+        clock: Callable[[], float] = monotonic,
+    ) -> None:
+        if isinstance(max_age_s, bool) or not isinstance(max_age_s, (int, float)) or not isfinite(max_age_s) or max_age_s <= 0:
+            raise ValueError("Camera maximum age must be finite and positive.")
+        if not callable(clock):
+            raise TypeError("Camera clock must be callable.")
+        self.max_age_s = float(max_age_s)
+        self._clock = clock
+        self._lock = RLock()
+        self._frame: Any = None
+        self._received_at: float | None = None
+        self._sequence = 0
+
+    def update_message(self, message: Any) -> Any:
+        frame = ros2_image_to_array(message)
+        now = self._clock()
+        if not isfinite(now) or now < 0:
+            raise RuntimeError("Camera receive clock is invalid.")
+        with self._lock:
+            if self._received_at is not None and now < self._received_at:
+                self._frame = None
+                self._received_at = None
+                raise RuntimeError("Camera receive clock moved backwards.")
+            self._sequence += 1
+            self._frame = frame
+            self._received_at = now
+            return frame
+
+    def read_frame(self) -> Any:
+        with self._lock:
+            if self._frame is None or self._received_at is None:
+                raise RuntimeError("No ROS 2 camera frame has been received.")
+            now = self._clock()
+            if not isfinite(now) or now < self._received_at:
+                self._frame = None
+                self._received_at = None
+                raise RuntimeError("Camera clock fault; cached frame invalidated.")
+            if now - self._received_at > self.max_age_s:
+                self._frame = None
+                self._received_at = None
+                raise RuntimeError("ROS 2 camera frame is stale.")
+            return self._frame.copy()
+
+    @property
+    def sequence(self) -> int:
+        with self._lock:
+            return self._sequence
+
+
+def create_ros2_camera_node(
+    *,
+    topic: str = "/camera/image_raw",
+    node_name: str = "rox_camera_bridge",
+    max_age_s: float = 0.5,
+) -> tuple[Any, Ros2ImageFrameSource]:
+    """Create an optional rclpy Image subscription node."""
+    if not isinstance(topic, str) or not topic.startswith("/"):
+        raise ValueError("ROS 2 camera topic must be an absolute topic name.")
+    try:
+        from rclpy.node import Node
+        from sensor_msgs.msg import Image
+    except ImportError as exc:
+        raise RuntimeError("ROS 2 Python packages rclpy and sensor_msgs are required.") from exc
+    source = Ros2ImageFrameSource(max_age_s=max_age_s)
+
+    class _CameraNode(Node):
+        def __init__(self) -> None:
+            super().__init__(node_name)
+            self._subscription = self.create_subscription(Image, topic, self._on_image, 10)
+
+        def _on_image(self, message: Any) -> None:
+            try:
+                source.update_message(message)
+            except (ValueError, RuntimeError) as exc:
+                self.get_logger().warning(f"Rejected camera frame: {exc}")
+
+    return _CameraNode(), source
