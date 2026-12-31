@@ -240,7 +240,7 @@ class Ros2ImageFrameSource:
             self._sequence += 1
             self._frame = frame
             self._received_at = now
-            return frame
+            return frame.copy()
 
     def read_frame(self) -> Any:
         with self._lock:
