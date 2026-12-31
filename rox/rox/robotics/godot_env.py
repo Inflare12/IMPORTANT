@@ -271,6 +271,9 @@ class GodotReachEnv(gym.Env):
         controller = controller or AStarNavigationController(robot_radius_m=0.35)
         if not isinstance(grid, OccupancyGrid) or not isinstance(controller, AStarNavigationController):
             raise TypeError("Navigation requires an OccupancyGrid and AStarNavigationController.")
+        goal = (float(goal_world_m[0]), float(goal_world_m[1]))
+        if grid.world_to_cell(*goal) is None:
+            return {"status": "goal_outside_map", "steps": 0}
 
         zero_action = np.zeros(18, dtype=np.float32)
         previous_sequence: int | None = None
@@ -291,7 +294,7 @@ class GodotReachEnv(gym.Env):
                         return {"status": "sensor_stale", "steps": step_index}
                     time.sleep(0.02)
 
-            command = self.plan_navigation_step(grid, controller, (float(goal_world_m[0]), float(goal_world_m[1])))
+            command = self.plan_navigation_step(grid, controller, goal)
             current_scan = self.read_scan()
             previous_sequence = current_scan.sequence
             if command is None:
