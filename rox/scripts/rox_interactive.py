@@ -210,10 +210,6 @@ class ROXInteractive:
             )
             return
 
-        if any(word in command for word in ("pick up", "grab", "deliver", "carry", "find", "look for")):
-            self.say("That task needs working object perception and grasp/navigation systems. Those are not connected to this simulator yet.")
-            return
-
         answer = self.ask_local_model(text, state)
         if answer:
             self.say(answer)
