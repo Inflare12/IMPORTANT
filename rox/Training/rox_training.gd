@@ -9,6 +9,7 @@ const ACTION_COUNT := 18
 
 var target: RigidBody3D
 var held_by_arm := -1
+var grasp_contact_by_arm: Array[bool] = [false, false, false]
 var training_camera: Camera3D
 var training_light: DirectionalLight3D
 var lidar_sensor
@@ -38,6 +39,28 @@ func _physics_process(delta: float) -> void:
 	if dynamic_obstacle != null and is_instance_valid(dynamic_obstacle):
 		dynamic_time_s += delta
 		dynamic_obstacle.position.x = dynamic_obstacle_origin.x + sin(dynamic_time_s * 0.8) * 0.45
+	_update_grasp_contacts()
+
+func _update_grasp_contacts() -> void:
+	if target == null or chassis == null or not is_inside_tree():
+		return
+	var space := get_world_3d().direct_space_state
+	for arm_index in range(grasp_sensors.size()):
+		grasp_contact_by_arm[arm_index] = false
+		var shape_node := grasp_sensors[arm_index].get_node_or_null("CollisionShape3D") as CollisionShape3D
+		if shape_node == null or shape_node.shape == null:
+			continue
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = shape_node.shape
+		query.transform = shape_node.global_transform
+		query.collision_mask = target.collision_layer
+		query.collide_with_bodies = true
+		query.collide_with_areas = false
+		query.exclude = [chassis.get_rid()]
+		for hit in space.intersect_shape(query, 8):
+			if hit.get("collider") == target:
+				grasp_contact_by_arm[arm_index] = true
+				break
 
 func _build_training_world() -> void:
 	training_light = DirectionalLight3D.new()
@@ -110,6 +133,7 @@ func _rox_reset(options: Dictionary = {}) -> Dictionary:
 		target.reparent(self, true)
 		target.freeze = false
 		held_by_arm = -1
+	grasp_contact_by_arm = [false, false, false]
 	for arm_index in range(ARM_COUNT):
 		set_gripper_open(arm_index, true)
 	var selected_seed := int(options.get("seed", randi()))
@@ -179,8 +203,8 @@ func _rox_gripper(params: Dictionary) -> Dictionary:
 		if held_by_arm >= 0:
 			return {"error": "The training object is already held."}
 		var distance := tool_nodes[arm_index].global_position.distance_to(target.global_position)
-		if grasp_sensors.size() <= arm_index or not grasp_sensors[arm_index].get_overlapping_bodies().has(target):
-			return {"error": "Grasp refused: the gripper contact sensor does not overlap the target (distance %.3f m)." % distance}
+		if grasp_contact_by_arm.size() <= arm_index or not grasp_contact_by_arm[arm_index]:
+			return {"error": "Grasp refused: the physics contact query does not intersect the target (distance %.3f m)." % distance}
 		set_gripper_open(arm_index, false)
 		target.freeze = true
 		target.reparent(tool_nodes[arm_index], true)
@@ -260,6 +284,7 @@ func _rox_state() -> Dictionary:
 		"base_position": [chassis.position.x, chassis.position.y, chassis.position.z],
 		"base_yaw": chassis.rotation.y,
 		"base_collision_blocked": last_base_collision_blocked,
+		"grasp_contact_by_arm": grasp_contact_by_arm,
 		"obstacle_positions_world_m": _active_obstacle_positions(),
 		"joint_angles": get_joint_angles()
 	}
