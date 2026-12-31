@@ -23,6 +23,7 @@ from rox.robotics.state_verification import motion_confirmed
 from rox.robotics.multimodal import describe_perception
 from rox.robotics.task_planner import parse_task
 from rox.robotics.llm_task_planner import OllamaTaskPlanner
+from rox.robotics.scene_tools import GodotSceneTools
 
 
 class ROXInteractive:
@@ -33,6 +34,7 @@ class ROXInteractive:
         self.ollama_url = ollama_url.rstrip("/")
         self.ollama_model = ollama_model
         self.llm_planner = OllamaTaskPlanner(ollama_model, ollama_url)
+        self.scene_tools = GodotSceneTools(env._request)
         self.observation, _ = env.reset()
         self.speaker = None
         self._ollama_start_attempted = False
