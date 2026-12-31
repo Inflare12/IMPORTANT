@@ -334,6 +334,9 @@ def voice_loop(
             finally:
                 with agent._command_lock:
                     agent._command_active.clear()
+                    # A stop received during a non-motion operation must not
+                    # leak into the next command after this one has finished.
+                    agent._interrupt_requested.clear()
 
     worker = Thread(target=command_worker, name="rox-command-worker", daemon=True)
     worker.start()
