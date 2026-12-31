@@ -232,3 +232,37 @@ def test_dynamic_training_profile_moves_a_physics_obstacle():
         assert abs(after - before) > 0.01
     finally:
         env.close()
+
+
+
+def test_navigation_mission_stops_when_cancelled():
+    env = object.__new__(GodotReachEnv)
+    sent_actions = []
+    env.step = lambda action: sent_actions.append(np.asarray(action).copy()) or (
+        np.zeros(30, dtype=np.float32), 0.0, False, False, {}
+    )
+    class Cancelled:
+        @staticmethod
+        def is_set():
+            return True
+
+    result = env.navigate_to((1.0, 1.0), cancel_event=Cancelled())
+    assert result["status"] == "cancelled"
+    assert len(sent_actions) == 1
+    assert np.count_nonzero(sent_actions[0]) == 0
+
+
+def test_navigation_mission_stops_when_lidar_sequence_stalls():
+    env = object.__new__(GodotReachEnv)
+    env.read_scan = lambda: type("Scan", (), {"sequence": 7})()
+    env.plan_navigation_step = lambda grid, controller, goal: NavigationCommand(
+        0.2, 0.0, False, (0.2, 0.0), ((0.0, 0.0), (0.2, 0.0))
+    )
+    sent_actions = []
+    env.step = lambda action: sent_actions.append(np.asarray(action).copy()) or (
+        np.zeros(30, dtype=np.float32), 0.0, False, False, {}
+    )
+    result = env.navigate_to((1.0, 0.0), max_steps=3, scan_timeout_s=0.01)
+    assert result["status"] == "sensor_stale"
+    assert len(sent_actions) == 2
+    assert np.count_nonzero(sent_actions[-1]) == 0
