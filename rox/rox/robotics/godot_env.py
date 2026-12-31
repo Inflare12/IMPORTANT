@@ -339,7 +339,12 @@ class GodotReachEnv(gym.Env):
                 scene="Training/rox_training.tscn",
                 features={"observation": 30, "action": 18, "action_type": "continuous", "arms": 3, "base_axes": 3, "turret_yaw": 1},
             )
-        return observation, {"distance_m": float(payload.get("distance", 0.0))}
+        return observation, {
+            "distance_m": float(payload.get("distance", 0.0)),
+            "environment_profile": str(payload.get("environment_profile", "unknown")),
+            "environment_seed": int(payload.get("environment_seed", seed if seed is not None else -1)),
+            "obstacle_count": int(payload.get("obstacle_count", 0)),
+        }
 
     def step(self, action: np.ndarray):
         values = np.asarray(action, dtype=np.float32)
