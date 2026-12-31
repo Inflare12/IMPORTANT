@@ -19,12 +19,19 @@ class DetectedObject:
     bbox_xyxy: tuple[float, float, float, float] | None = None
 
     def __post_init__(self) -> None:
-        if not self.label.strip():
+        if not isinstance(self.label, str) or not self.label.strip():
             raise ValueError("Detected object label cannot be empty.")
-        if not 0.0 <= self.confidence <= 1.0:
-            raise ValueError("Detection confidence must be between 0 and 1.")
-        if self.distance_m is not None and self.distance_m < 0:
-            raise ValueError("Object distance cannot be negative.")
+        if isinstance(self.confidence, bool) or not isinstance(self.confidence, (int, float)) or not math.isfinite(self.confidence) or not 0.0 <= self.confidence <= 1.0:
+            raise ValueError("Detection confidence must be finite and between 0 and 1.")
+        if self.distance_m is not None and (
+            isinstance(self.distance_m, bool) or not isinstance(self.distance_m, (int, float))
+            or not math.isfinite(self.distance_m) or self.distance_m < 0
+        ):
+            raise ValueError("Object distance must be finite and non-negative.")
+        if self.center_xy is not None and (
+            len(self.center_xy) != 2 or not all(math.isfinite(value) for value in self.center_xy)
+        ):
+            raise ValueError("Detection center must contain two finite pixel coordinates.")
         if self.bbox_xyxy is not None:
             if len(self.bbox_xyxy) != 4 or not all(math.isfinite(v) for v in self.bbox_xyxy):
                 raise ValueError("Bounding box must contain four finite coordinates.")
@@ -41,12 +48,36 @@ class PerceptionFrame:
     health: str = "ok"
     image_size: tuple[int, int] | None = None
 
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.timestamp) or self.timestamp < 0:
+            raise ValueError("Perception timestamp must be finite and non-negative.")
+        if not isinstance(self.source, str) or not self.source.strip():
+            raise ValueError("Perception source must be identified.")
+        if not isinstance(self.health, str) or not self.health.strip():
+            raise ValueError("Perception health status must be identified.")
+        if self.image_size is not None and (
+            len(self.image_size) != 2
+            or any(isinstance(value, bool) or not isinstance(value, int) or value <= 0 for value in self.image_size)
+        ):
+            raise ValueError("Image size must contain positive integer width and height.")
+
 
 @dataclass(frozen=True)
 class SpeechResult:
     text: str
     confidence: float | None = None
     language: str = "en"
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.text, str):
+            raise ValueError("Speech text must be a string.")
+        if self.confidence is not None and (
+            isinstance(self.confidence, bool) or not isinstance(self.confidence, (int, float))
+            or not math.isfinite(self.confidence) or not 0.0 <= self.confidence <= 1.0
+        ):
+            raise ValueError("Speech confidence must be finite and between 0 and 1.")
+        if not isinstance(self.language, str) or not self.language.strip():
+            raise ValueError("Speech language must be identified.")
 
 
 @dataclass(frozen=True)
@@ -57,6 +88,14 @@ class TaskRequest:
     source: str = "text"
     confidence: float = 1.0
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.task, str) or not self.task.strip():
+            raise ValueError("Task name cannot be empty.")
+        if not isinstance(self.source, str) or not self.source.strip():
+            raise ValueError("Task source cannot be empty.")
+        if isinstance(self.confidence, bool) or not isinstance(self.confidence, (int, float)) or not math.isfinite(self.confidence) or not 0.0 <= self.confidence <= 1.0:
+            raise ValueError("Task confidence must be finite and between 0 and 1.")
 
 
 class VisionBackend(Protocol):
@@ -108,14 +147,37 @@ class TaskCoordinator:
         router: CommandRouter | None = None,
         *,
         minimum_detection_confidence: float = 0.55,
+        minimum_speech_confidence: float = 0.55,
     ) -> None:
-        if not 0.0 <= minimum_detection_confidence <= 1.0:
-            raise ValueError("Detection confidence threshold must be in [0, 1].")
+        for name, threshold in (
+            ("detection", minimum_detection_confidence),
+            ("speech", minimum_speech_confidence),
+        ):
+            if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(threshold) or not 0.0 <= threshold <= 1.0:
+                raise ValueError(f"{name.title()} confidence threshold must be finite and in [0, 1].")
         self.router = router or CommandRouter()
-        self.minimum_detection_confidence = minimum_detection_confidence
+        self.minimum_detection_confidence = float(minimum_detection_confidence)
+        self.minimum_speech_confidence = float(minimum_speech_confidence)
 
     def from_speech(self, result: SpeechResult) -> TaskRequest:
-        return self.router.parse(result.text, source="speech")
+        request = self.router.parse(result.text, source="speech")
+        if result.confidence is not None:
+            if result.confidence < self.minimum_speech_confidence or not result.text.strip():
+                return TaskRequest(
+                    task="clarify",
+                    target=result.text.strip() or None,
+                    source="speech",
+                    confidence=float(result.confidence),
+                )
+            return TaskRequest(
+                task=request.task,
+                target=request.target,
+                destination=request.destination,
+                source="speech",
+                confidence=float(result.confidence),
+                metadata=request.metadata,
+            )
+        return request
 
     def grounded_objects(self, frame: PerceptionFrame) -> tuple[DetectedObject, ...]:
         if frame.health != "ok":
