@@ -291,6 +291,11 @@ def extract_wake_command(text: str, wake_word: str | None = "rox") -> str | None
     return match.group(1).strip() if match else None
 
 
+def is_voice_shutdown_command(command: str) -> bool:
+    """Voice commands never terminate the session; shutdown remains a deliberate keyboard action."""
+    return " ".join(command.lower().strip().split()) in {"quit", "exit", "shutdown"}
+
+
 def recognition_confidence(payload: dict) -> float | None:
     """Return mean Vosk word confidence when the recognizer supplies it."""
     words = payload.get("result")
@@ -434,7 +439,7 @@ def voice_loop(
                     if not command:
                         agent.say("I'm listening.")
                         continue
-                    if command in {"quit", "exit", "shutdown"}:
+                    if is_voice_shutdown_command(command):
                         agent.say("I will keep the simulation running. Press Ctrl+C in the terminal to shut down ROX.")
                         continue
                     try:
