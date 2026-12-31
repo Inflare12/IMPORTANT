@@ -1,0 +1,7 @@
+[submodule "external/godot_rl_agents"]
+	path = external/godot_rl_agents
+	url = https://github.com/edbeeching/godot_rl_agents.git
+
+[submodule "external/openlive"]
+	path = external/openlive
+	url = https://github.com/katipally/openlive.git
