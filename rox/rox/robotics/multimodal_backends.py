@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import json
 import time
-from threading import Lock
+from queue import Queue
+from threading import Event, Thread, current_thread
 from pathlib import Path
 from typing import Any
+
 
 from rox.robotics.multimodal import DetectedObject, PerceptionFrame, SpeechResult
 
@@ -95,23 +97,81 @@ class VoskSpeechRecognitionBackend:
 
 
 class Pyttsx3SpeechOutputBackend:
+    """Serialize TTS on one dedicated thread (important for Windows SAPI/COM).
+
+    pyttsx3 engines are not reliably safe to initialize on one thread and drive
+    from another. The engine is therefore created and used by the same worker.
+    speak() waits for completion so callers can surface actual playback errors.
+    """
+
     def __init__(self, *, rate: int = 175, volume: float = 1.0) -> None:
         if isinstance(rate, bool) or not isinstance(rate, int) or rate <= 0:
             raise ValueError("TTS rate must be a positive integer.")
         if isinstance(volume, bool) or not isinstance(volume, (int, float)) or not 0.0 <= volume <= 1.0:
-            raise ValueError("TTS volume must be between 0 and 1.")
+            raise ValueError("TTS volume must be between 0 and 1")
         try:
-            import pyttsx3
+            import pyttsx3  # noqa: F401
         except ImportError as exc:
             raise RuntimeError("Install the optional 'pyttsx3' package to use local TTS.") from exc
-        self.engine = pyttsx3.init()
-        self.engine.setProperty("rate", rate)
-        self.engine.setProperty("volume", float(volume))
-        self._lock = Lock()
+
+        self._queue: Queue[Any] = Queue()
+        self._ready = Event()
+        self._closed = False
+        self._startup_error: Exception | None = None
+        self._worker = Thread(
+            target=self._run_engine,
+            args=(rate, float(volume)),
+            name="rox-tts-engine",
+            daemon=True,
+        )
+        self._worker.start()
+        if not self._ready.wait(timeout=10.0):
+            raise TimeoutError("Local TTS engine did not initialize within 10 seconds.")
+        if self._startup_error is not None:
+            raise RuntimeError(f"Could not initialize local TTS engine: {self._startup_error}") from self._startup_error
+
+    def _run_engine(self, rate: int, volume: float) -> None:
+        try:
+            import pyttsx3
+            engine = pyttsx3.init()
+            engine.setProperty("rate", rate)
+            engine.setProperty("volume", volume)
+        except Exception as exc:
+            self._startup_error = exc
+            self._ready.set()
+            return
+        self._ready.set()
+        while True:
+            job = self._queue.get()
+            if job is None:
+                return
+            text, completed, errors = job
+            try:
+                engine.say(text)
+                engine.runAndWait()
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                completed.set()
 
     def speak(self, text: str) -> None:
-        if not text.strip():
+        if not isinstance(text, str) or not text.strip():
             raise ValueError("TTS text cannot be empty")
-        with self._lock:
-            self.engine.say(text)
-            self.engine.runAndWait()
+        if self._closed or not self._worker.is_alive():
+            raise RuntimeError("TTS engine is not running.")
+        completed = Event()
+        errors: list[Exception] = []
+        self._queue.put((text, completed, errors))
+        if not completed.wait(timeout=60.0):
+            raise TimeoutError("TTS playback did not finish within 60 seconds.")
+        if errors:
+            raise RuntimeError(f"TTS playback failed: {errors[0]}") from errors[0]
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        if self._worker.is_alive():
+            self._queue.put(None)
+            if current_thread() is not self._worker:
+                self._worker.join(timeout=5.0)

@@ -88,3 +88,30 @@ def test_vosk_backend_preserves_lowest_word_confidence_for_task_gating(tmp_path,
     assert speech.confidence == pytest.approx(0.62)
     request = TaskCoordinator(minimum_speech_confidence=0.8).from_speech(speech)
     assert request.task == "clarify"
+
+
+def test_pyttsx3_engine_is_created_and_used_on_one_worker_thread(monkeypatch):
+    import threading
+
+    calls = []
+    class FakeEngine:
+        def setProperty(self, name, value):
+            calls.append(("property", threading.get_ident(), name, value))
+        def say(self, text):
+            calls.append(("say", threading.get_ident(), text))
+        def runAndWait(self):
+            calls.append(("run", threading.get_ident()))
+
+    fake_module = types.SimpleNamespace(init=lambda: (calls.append(("init", threading.get_ident())) or FakeEngine()))
+    monkeypatch.setitem(sys.modules, "pyttsx3", fake_module)
+
+    backend = Pyttsx3SpeechOutputBackend()
+    try:
+        backend.speak("ROX audio test")
+    finally:
+        backend.close()
+
+    worker_ids = {item[1] for item in calls}
+    assert len(worker_ids) == 1
+    assert threading.get_ident() not in worker_ids
+    assert [item[0] for item in calls] == ["init", "property", "property", "say", "run"]

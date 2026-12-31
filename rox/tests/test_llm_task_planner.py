@@ -1,6 +1,6 @@
 from unittest.mock import Mock
 
-from rox.robotics.llm_task_planner import OllamaTaskPlanner
+from rox.robotics.llm_task_planner import OllamaTaskPlanner, wait_for_ollama
 
 
 def test_llm_plan_maps_natural_language_result_to_safe_axis_vector():
@@ -65,3 +65,42 @@ def test_llm_planner_receives_current_simulator_context():
     task = planner.plan("Move a little closer", context=context)
     assert task is not None
     planner._request.assert_called_once_with("Move a little closer", context=context)
+
+
+def test_wait_for_ollama_retries_until_api_is_ready(monkeypatch):
+    import json
+    import urllib.error
+    import urllib.request
+
+    calls = []
+    class ReadyResponse:
+        status = 200
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self):
+            return json.dumps({"models": []}).encode("utf-8")
+
+    def fake_urlopen(request, timeout):
+        calls.append((request.full_url, timeout))
+        if len(calls) < 3:
+            raise urllib.error.URLError("server is still starting")
+        return ReadyResponse()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    assert wait_for_ollama("http://127.0.0.1:11434", timeout_s=2.0) is True
+    assert len(calls) == 3
+    assert all(url == "http://127.0.0.1:11434/api/tags" for url, _ in calls)
+
+
+def test_wait_for_ollama_returns_false_when_api_is_unavailable(monkeypatch):
+    import urllib.error
+    import urllib.request
+
+    monkeypatch.setattr(
+        urllib.request,
+        "urlopen",
+        lambda *args, **kwargs: (_ for _ in ()).throw(urllib.error.URLError("offline")),
+    )
+    assert wait_for_ollama("http://127.0.0.1:11434", timeout_s=0.0) is False

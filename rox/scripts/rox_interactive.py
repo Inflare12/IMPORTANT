@@ -24,8 +24,9 @@ from rox.robotics.godot_env import GodotReachEnv
 from rox.robotics.state_verification import motion_confirmed
 from rox.robotics.multimodal import describe_perception
 from rox.robotics.task_planner import parse_task
-from rox.robotics.llm_task_planner import OllamaTaskPlanner
+from rox.robotics.llm_task_planner import OllamaTaskPlanner, wait_for_ollama
 from rox.robotics.scene_tools import GodotSceneTools
+from rox.core.memory import MemoryItem, MemoryStore
 
 
 class ROXInteractive:
@@ -37,6 +38,7 @@ class ROXInteractive:
         self.ollama_model = ollama_model
         self.llm_planner = OllamaTaskPlanner(ollama_model, ollama_url)
         self.scene_tools = GodotSceneTools(env._request)
+        self.memory = MemoryStore(Path(__file__).resolve().parents[1])
         self.observation, _ = env.reset()
         self.speaker = None
         self._ollama_start_attempted = False
@@ -58,12 +60,18 @@ class ROXInteractive:
         return self.env._request("observe")
 
     def ask_local_model(self, question: str, state: dict) -> str | None:
+        saved_memories = [
+            {"kind": item.kind, "content": item.content, "updated_at": item.updated_at}
+            for item in self.memory.search(question, limit=5)
+        ]
         prompt = (
             "You are ROX, a robot inside a Godot simulation. Answer clearly and briefly. "
-            "Use only the supplied simulator state as facts. Do not claim to see objects, "
+            "Use only the supplied simulator state as current facts. Saved memories are historical "
+            "user-approved notes, not proof of current physical state. Do not claim to see objects, "
             "move, pick up, or deliver anything unless the state proves it. "
             "If asked to perform an unsupported action, say it is not implemented.\n"
             f"Simulator state: {json.dumps(state, ensure_ascii=False)}\n"
+            f"Relevant saved memories: {json.dumps(saved_memories, ensure_ascii=False)}\n"
             f"User: {question}"
         )
         payload = json.dumps({
@@ -82,6 +90,15 @@ class ROXInteractive:
                 result = json.loads(response.read().decode("utf-8"))
             return str(result.get("message", {}).get("content", "")).strip() or None
         except (OSError, urllib.error.URLError, TimeoutError, ValueError):
+            # The task planner may already have started Ollama. Check readiness
+            # before spawning another server process.
+            if wait_for_ollama(self.ollama_url, timeout_s=0.75):
+                try:
+                    with urllib.request.urlopen(request, timeout=20) as response:
+                        result = json.loads(response.read().decode("utf-8"))
+                    return str(result.get("message", {}).get("content", "")).strip() or None
+                except (OSError, urllib.error.URLError, TimeoutError, ValueError):
+                    return None
             if not self._ollama_start_attempted and shutil.which("ollama"):
                 self._ollama_start_attempted = True
                 try:
@@ -91,7 +108,8 @@ class ROXInteractive:
                         stderr=subprocess.DEVNULL,
                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     )
-                    time.sleep(2.0)
+                    if not wait_for_ollama(self.ollama_url, timeout_s=15.0):
+                        return None
                     with urllib.request.urlopen(request, timeout=20) as response:
                         result = json.loads(response.read().decode("utf-8"))
                     return str(result.get("message", {}).get("content", "")).strip() or None
@@ -120,6 +138,33 @@ class ROXInteractive:
                 break
         return result
 
+    def _policy_observation(self) -> np.ndarray:
+        """Build the policy input; 6-D policies receive camera detections only."""
+        if self.model is None or tuple(getattr(self.model.observation_space, "shape", ())) != (6,):
+            return self.observation
+        if self.vision is None:
+            raise RuntimeError("This is a visual PPO policy, but no --vision-model detector was loaded.")
+        from PIL import Image
+        frame = np.asarray(Image.open(io.BytesIO(self.env.capture_frame())).convert("RGB"))
+        perception = self.vision.detect(frame)
+        matches = [
+            item for item in perception.objects
+            if item.label.casefold() == "training_target" and item.bbox_xyxy is not None
+        ]
+        if not matches:
+            return np.zeros(6, dtype=np.float32)
+        item = max(matches, key=lambda detection: detection.confidence)
+        width, height = perception.image_size or (frame.shape[1], frame.shape[0])
+        x1, y1, x2, y2 = item.bbox_xyxy
+        return np.array([
+            np.clip(((x1 + x2) * 0.5 / width) * 2.0 - 1.0, -1.0, 1.0),
+            np.clip(((y1 + y2) * 0.5 / height) * 2.0 - 1.0, -1.0, 1.0),
+            np.clip((x2 - x1) / width, 0.0, 1.0),
+            np.clip((y2 - y1) / height, 0.0, 1.0),
+            np.clip(item.confidence, 0.0, 1.0),
+            1.0,
+        ], dtype=np.float32)
+
     def execute(self, text: str) -> None:
         command = " ".join(text.lower().strip().split())
         if not command:
@@ -127,6 +172,22 @@ class ROXInteractive:
         state = self.state()
         if command in {"quit", "exit"}:
             raise EOFError
+        if command.startswith("remember that "):
+            fact = text.strip()[len("remember that "):].strip()
+            if not fact:
+                self.say("Tell me the fact after 'remember that'.")
+                return
+            self.memory.add(MemoryItem(kind="user_fact", content=fact, source="interactive"))
+            self.say("Saved that to my local ROX memory.")
+            return
+        if command.startswith("what do you remember about "):
+            query = text.strip()[len("what do you remember about "):].strip()
+            matches = self.memory.search(query, limit=5)
+            if not matches:
+                self.say("I have no saved notes matching that.")
+            else:
+                self.say("Saved notes: " + " | ".join(item.content for item in matches))
+            return
         if command in {"help", "what can you do"}:
             self.say(
                 "I can report simulator state, inspect camera detections, move the base and three arms, "
@@ -206,7 +267,17 @@ class ROXInteractive:
             deadline = time.monotonic() + 60.0
             result = {}
             while time.monotonic() < deadline:
-                action, _ = self.model.predict(self.observation, deterministic=True)
+                try:
+                    policy_observation = self._policy_observation()
+                    if policy_observation.shape == (6,) and policy_observation[5] < 0.5:
+                        self.advance(np.zeros(18, dtype=np.float32), 0.1)
+                        self.say("The target is not visible to my camera. I stopped the visual policy safely.")
+                        return
+                except Exception as exc:
+                    self.advance(np.zeros(18, dtype=np.float32), 0.1)
+                    self.say(f"Visual policy stopped safely because camera perception failed: {exc}")
+                    return
+                action, _ = self.model.predict(policy_observation, deterministic=True)
                 result = self.advance(np.asarray(action, dtype=np.float32), 0.05)
                 if result.get("terminated") or result.get("truncated") or result.get("interrupted"):
                     break
@@ -279,6 +350,11 @@ def extract_wake_command(text: str, wake_word: str | None = "rox") -> str | None
     pattern = r"^(?:(?:hey|okay|ok)\s+)?" + re.escape(word) + r"\b[\s,:.!-]*(.*)$"
     match = re.match(pattern, normalized)
     return match.group(1).strip() if match else None
+
+
+def is_voice_shutdown_command(command: str) -> bool:
+    """Voice commands never terminate the session; shutdown remains a deliberate keyboard action."""
+    return " ".join(command.lower().strip().split()) in {"quit", "exit", "shutdown"}
 
 
 def recognition_confidence(payload: dict) -> float | None:
@@ -424,6 +500,9 @@ def voice_loop(
                     if not command:
                         agent.say("I'm listening.")
                         continue
+                    if is_voice_shutdown_command(command):
+                        agent.say("I will keep the simulation running. Press Ctrl+C in the terminal to shut down ROX.")
+                        continue
                     try:
                         pending.put_nowait(command)
                     except Full:
@@ -554,6 +633,11 @@ def main() -> None:
         agent.say("Shutting down the simulation session.")
     finally:
         env.close()
+        if speaker is not None:
+            try:
+                speaker.close()
+            except Exception as exc:
+                print(f"[TTS shutdown warning] {exc}")
 
 
 if __name__ == "__main__":

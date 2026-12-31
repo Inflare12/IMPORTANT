@@ -68,9 +68,9 @@ func _build_training_world() -> void:
 
 	training_camera = Camera3D.new()
 	training_camera.name = "TrainingCamera"
-	training_camera.position = Vector3(2.8, 2.5, 4.8)
-	add_child(training_camera)
-	training_camera.look_at(Vector3(0.0, 1.0, 0.0))
+	training_camera.position = Vector3(0.0, 2.6, 4.8)
+	training_camera.rotation = Vector3(-0.32, 0.0, 0.0)
+	chassis.add_child(training_camera)
 	training_camera.current = true
 
 	lidar_sensor = LIDAR_SCRIPT.new()
@@ -83,13 +83,13 @@ func _build_training_world() -> void:
 	floor_body.name = "TrainingFloor"
 	var floor_shape := CollisionShape3D.new()
 	var floor_box := BoxShape3D.new()
-	floor_box.size = Vector3(8.0, 0.1, 8.0)
+	floor_box.size = Vector3(30.0, 0.1, 30.0)
 	floor_shape.shape = floor_box
 	floor_shape.position.y = -0.08
 	floor_body.add_child(floor_shape)
 	var floor := MeshInstance3D.new()
 	var floor_mesh := BoxMesh.new()
-	floor_mesh.size = Vector3(8.0, 0.1, 8.0)
+	floor_mesh.size = Vector3(30.0, 0.1, 30.0)
 	floor.mesh = floor_mesh
 	floor.position.y = -0.08
 	var floor_material := StandardMaterial3D.new()
@@ -105,6 +105,12 @@ func _build_training_world() -> void:
 	_add_training_obstacle("EnvironmentObstacle3", Vector3(0.8, 0.4, 1.4), Vector3(0.7, 0.8, 0.18))
 	_add_training_obstacle("EnvironmentObstacle4", Vector3(-0.8, 0.4, 1.7), Vector3(0.6, 0.8, 0.18))
 	_add_training_obstacle("EnvironmentObstacle5", Vector3(2.0, 0.4, -1.0), Vector3(0.18, 0.8, 0.7))
+	_add_training_obstacle("EnvironmentObstacle6", Vector3(8.0, 0.6, -7.0), Vector3(1.2, 1.2, 1.2))
+	_add_training_obstacle("EnvironmentObstacle7", Vector3(-8.0, 0.6, -6.0), Vector3(1.2, 1.2, 1.2))
+	_add_training_obstacle("EnvironmentObstacle8", Vector3(7.0, 0.6, 8.0), Vector3(1.2, 1.2, 1.2))
+	_add_training_obstacle("EnvironmentObstacle9", Vector3(-7.0, 0.6, 8.0), Vector3(1.2, 1.2, 1.2))
+	_add_training_obstacle("EnvironmentObstacle10", Vector3(0.0, 0.6, -10.0), Vector3(2.0, 1.2, 0.8))
+	_add_training_obstacle("EnvironmentObstacle11", Vector3(0.0, 0.6, 10.0), Vector3(2.0, 1.2, 0.8))
 
 	target = RigidBody3D.new()
 	target.name = "TrainingTarget"
@@ -140,7 +146,7 @@ func _rox_reset(options: Dictionary = {}) -> Dictionary:
 	var selected_seed := int(options.get("seed", randi()))
 	seed(selected_seed)
 	environment_seed = selected_seed
-	_configure_training_environment(posmod(selected_seed, 10))
+	_configure_training_environment(posmod(selected_seed, 13))
 	for index in range(JOINT_COUNT):
 		joint_angles[index] = 0.0
 	joint_angles[12] = -0.7
@@ -413,7 +419,16 @@ func _configure_training_environment(profile_index: int) -> void:
 		 "sizes": [Vector3(0.45, 0.8, 0.45), Vector3(0.18, 0.8, 0.7), Vector3(0.18, 0.8, 0.7)]},
 		{"name": "pickup_placement", "start": Vector3(0.0, 0.0, 0.0), "light": Color(0.96, 0.96, 0.96),
 		 "positions": [Vector3(0.0, 0.4, -1.5), Vector3(-1.5, 0.4, 0.2), Vector3(1.5, 0.4, 0.2)],
-		 "sizes": [Vector3(0.55, 0.8, 0.18), Vector3(0.18, 0.8, 0.65), Vector3(0.18, 0.8, 0.65)]}
+		 "sizes": [Vector3(0.55, 0.8, 0.18), Vector3(0.18, 0.8, 0.65), Vector3(0.18, 0.8, 0.65)]},
+		{"name": "large_warehouse", "start": Vector3(-10.0, 0.0, 10.0), "light": Color(0.95, 0.9, 0.78),
+		 "positions": [Vector3(-7.0, 0.6, -7.0), Vector3(-2.0, 0.6, -7.0), Vector3(3.0, 0.6, -7.0), Vector3(8.0, 0.6, -7.0), Vector3(-4.0, 0.6, 5.0), Vector3(6.0, 0.6, 6.0)],
+		 "sizes": [Vector3(1.2, 1.2, 1.2), Vector3(1.2, 1.2, 1.2), Vector3(1.2, 1.2, 1.2), Vector3(1.2, 1.2, 1.2), Vector3(1.2, 1.2, 1.2), Vector3(1.2, 1.2, 1.2)]},
+		{"name": "large_hospital", "start": Vector3(10.0, 0.0, 10.0), "light": Color(0.82, 0.9, 1.0),
+		 "positions": [Vector3(-11.0, 0.4, -4.0), Vector3(-5.0, 0.4, -4.0), Vector3(1.0, 0.4, -4.0), Vector3(7.0, 0.4, -4.0), Vector3(-8.0, 0.4, 7.0), Vector3(8.0, 0.4, 7.0)],
+		 "sizes": [Vector3(0.18, 0.8, 3.0), Vector3(0.18, 0.8, 3.0), Vector3(0.18, 0.8, 3.0), Vector3(0.18, 0.8, 3.0), Vector3(1.0, 0.8, 1.0), Vector3(1.0, 0.8, 1.0)]},
+		{"name": "large_classroom", "start": Vector3(-10.0, 0.0, -10.0), "light": Color(1.0, 0.94, 0.78),
+		 "positions": [Vector3(-8.0, 0.4, -5.0), Vector3(-3.0, 0.4, -5.0), Vector3(2.0, 0.4, -5.0), Vector3(7.0, 0.4, -5.0), Vector3(-6.0, 0.4, 5.0), Vector3(6.0, 0.4, 5.0)],
+		 "sizes": [Vector3(1.0, 0.8, 0.6), Vector3(1.0, 0.8, 0.6), Vector3(1.0, 0.8, 0.6), Vector3(1.0, 0.8, 0.6), Vector3(1.0, 0.8, 0.6), Vector3(1.0, 0.8, 0.6)]}
 	]
 	var profile: Dictionary = profiles[clampi(profile_index, 0, profiles.size() - 1)]
 	environment_profile = str(profile["name"])

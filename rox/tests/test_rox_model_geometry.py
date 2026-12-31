@@ -27,7 +27,8 @@ def test_three_arm_mounts_and_wrist_cameras_remain_present():
 
 def test_wheels_meet_training_floor_without_visible_vertical_gap():
     source = MODEL.read_text(encoding="utf-8")
-    assert 'floor_mesh.size = Vector3(8.0, 0.1, 8.0)' in (MODEL.parent / "rox_training.gd").read_text(encoding="utf-8")
+    assert 'floor_mesh.size = Vector3(30.0, 0.1, 30.0)' in (MODEL.parent / "rox_training.gd").read_text(encoding="utf-8")
+    assert 'floor_box.size = Vector3(30.0, 0.1, 30.0)' in (MODEL.parent / "rox_training.gd").read_text(encoding="utf-8")
     assert 'floor.position.y = -0.08' in (MODEL.parent / "rox_training.gd").read_text(encoding="utf-8")
     assert 'wheel_mesh.top_radius = 0.14' in source
     assert 'wheel.position = Vector3(x, 0.11, z)' in source
