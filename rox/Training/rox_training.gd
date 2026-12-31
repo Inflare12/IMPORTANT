@@ -15,6 +15,7 @@ var lidar_sensor
 var obstacle_bodies: Array[AnimatableBody3D] = []
 var obstacle_shapes: Array[BoxShape3D] = []
 var obstacle_meshes: Array[BoxMesh] = []
+var obstacle_mesh_nodes: Array[MeshInstance3D] = []
 var dynamic_obstacle: AnimatableBody3D
 var dynamic_obstacle_origin := Vector3.ZERO
 var dynamic_time_s := 0.0
@@ -384,14 +385,14 @@ func _configure_training_environment(profile_index: int) -> void:
 		var body := obstacle_bodies[index]
 		if index < positions.size():
 			body.position = positions[index]
-			body.visible = true
+			obstacle_mesh_nodes[index].visible = true
 			body.collision_layer = 1
 			body.collision_mask = 1
 			obstacle_shapes[index].size = sizes[index]
 			obstacle_meshes[index].size = sizes[index]
 		else:
 			body.position = Vector3(100.0 + index * 5.0, 0.4, 100.0)
-			body.visible = false
+			obstacle_mesh_nodes[index].visible = false
 			body.collision_layer = 0
 			body.collision_mask = 0
 	if environment_profile == "dynamic_obstacles" and not positions.is_empty():
@@ -401,7 +402,7 @@ func _configure_training_environment(profile_index: int) -> void:
 func _active_obstacle_count() -> int:
 	var count := 0
 	for body in obstacle_bodies:
-		if body.visible and body.collision_layer != 0:
+		if body.collision_layer != 0:
 			count += 1
 	return count
 
@@ -427,4 +428,5 @@ func _add_training_obstacle(obstacle_name: String, obstacle_position: Vector3, o
 	obstacle_bodies.append(body)
 	obstacle_shapes.append(shape)
 	obstacle_meshes.append(mesh)
+	obstacle_mesh_nodes.append(mesh_node)
 	return body
