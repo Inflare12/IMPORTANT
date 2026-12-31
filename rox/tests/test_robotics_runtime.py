@@ -135,3 +135,49 @@ def test_safety_watchdog_refresh_requires_armed_state():
     safety = SafetySupervisor()
     with pytest.raises(PermissionError):
         safety.note_command()
+
+
+def test_controller_stops_sink_when_watchdog_refresh_fails():
+    from rox.robotics.controller import RobotController
+
+    class RecordingSink:
+        def __init__(self):
+            self.stops = 0
+        def send(self, command):
+            return {"accepted": True}
+        def stop(self):
+            self.stops += 1
+
+    clock = FakeClock()
+    safety = SafetySupervisor(clock=clock)
+    safety.arm(operator_confirmed=True)
+    sink = RecordingSink()
+    controller = RobotController(sink, safety)
+    clock.value -= 1.0
+    with pytest.raises(RuntimeError, match="clock moved backwards"):
+        controller.send(RobotCommand(base={"forward": 0.1}, deadman=True))
+    assert sink.stops == 1
+    assert safety.state is SafetyState.ESTOP
+
+
+def test_controller_watchdog_stops_sink_when_clock_fails():
+    from rox.robotics.controller import RobotController
+
+    class RecordingSink:
+        def __init__(self):
+            self.stops = 0
+        def send(self, command):
+            return {}
+        def stop(self):
+            self.stops += 1
+
+    clock = FakeClock()
+    safety = SafetySupervisor(clock=clock)
+    safety.arm(operator_confirmed=True)
+    sink = RecordingSink()
+    controller = RobotController(sink, safety)
+    clock.value = float("nan")
+    with pytest.raises(RuntimeError, match="non-finite timestamp"):
+        controller.check_watchdog(1.0)
+    assert sink.stops == 1
+    assert safety.state is SafetyState.ESTOP
