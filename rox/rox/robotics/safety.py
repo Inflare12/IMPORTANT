@@ -39,9 +39,14 @@ class SafetySupervisor:
         self._last_command_at: float | None = None
 
     def _read_clock(self) -> float:
-        now = self._clock()
+        try:
+            now = self._clock()
+        except Exception as exc:
+            self.emergency_stop("Safety clock failed.")
+            raise RuntimeError("Safety clock failed; E-stop latched.") from exc
         if isinstance(now, bool) or not isinstance(now, (int, float)) or not isfinite(now):
-            raise RuntimeError("Safety clock returned a non-finite timestamp.")
+            self.emergency_stop("Safety clock returned an invalid timestamp.")
+            raise RuntimeError("Safety clock returned a non-finite timestamp; E-stop latched.")
         return float(now)
 
     def arm(self, *, operator_confirmed: bool) -> None:
@@ -49,9 +54,10 @@ class SafetySupervisor:
             raise PermissionError("E-stop is latched; reset it before arming.")
         if operator_confirmed is not True:
             raise PermissionError("Explicit operator confirmation is required.")
+        now = self._read_clock()
         self.state = SafetyState.ARMED
         self.reason = "Armed by operator."
-        self._last_command_at = self._read_clock()
+        self._last_command_at = now
 
     def disarm(self, reason: str = "Operator disarmed.") -> None:
         self.state = SafetyState.DISARMED
