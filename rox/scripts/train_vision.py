@@ -65,7 +65,7 @@ def main() -> None:
         deterministic=True,
         verbose=True,
     )
-    save_dir = Path(getattr(result, "save_dir", args.project / args.name))
+    save_dir = Path(getattr(getattr(model, "trainer", None), "save_dir", args.project / args.name))
     best = save_dir / "weights" / "best.pt"
     if not best.is_file():
         raise SystemExit(f"Training ended but best.pt was not produced. Inspect run directory: {save_dir}")
