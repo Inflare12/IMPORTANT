@@ -20,6 +20,32 @@ from rox.robotics.leases import ControlLeaseManager
 from rox.robotics.safety import SafetySupervisor
 
 
+def _minimal_png_header(width=640, height=480):
+    # PNG signature + IHDR chunk header; enough for capture_frame boundary checks.
+    return (
+        b"\\x89PNG\\r\\n\\x1a\\n"
+        + (13).to_bytes(4, "big")
+        + b"IHDR"
+        + width.to_bytes(4, "big")
+        + height.to_bytes(4, "big")
+    )
+
+
+def test_capture_frame_rejects_invalid_png_and_dimensions():
+    env = object.__new__(GodotReachEnv)
+    env._request = lambda method: {"png_base64": __import__("base64").b64encode(b"not png").decode("ascii")}
+    with pytest.raises(RuntimeError, match="not a valid PNG"):
+        env.capture_frame()
+
+    env._request = lambda method: {"png_base64": __import__("base64").b64encode(_minimal_png_header(0, 480)).decode("ascii")}
+    with pytest.raises(RuntimeError, match="invalid camera dimensions"):
+        env.capture_frame()
+
+    expected = _minimal_png_header()
+    env._request = lambda method: {"png_base64": __import__("base64").b64encode(expected).decode("ascii")}
+    assert env.capture_frame() == expected
+
+
 def test_godot_reach_observation_validation():
     observation = GodotReachEnv._observation({"observation": [0.1] * 30})
     assert observation.shape == (30,)
@@ -106,6 +132,10 @@ def test_godot_training_project_live_bridge():
         assert isinstance(truncated, bool)
         assert info["steps"] == 1
         assert info["base_collision_blocked"] is False
+        camera_png = env_a.capture_frame()
+        assert camera_png[:8] == b"\\x89PNG\\r\\n\\x1a\\n"
+        assert int.from_bytes(camera_png[16:20], "big") > 0
+        assert int.from_bytes(camera_png[20:24], "big") > 0
         probe = env_a.capture_spatial_probe()
         assert probe["available"] is True
         assert probe["source"] == "godot_training_ground_truth"
