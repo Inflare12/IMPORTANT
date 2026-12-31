@@ -9,12 +9,14 @@ objects in a captured virtual-camera frame. It does not claim grasping or delive
 import argparse
 import io
 import json
+import re
 import shutil
 import subprocess
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from threading import Event, Lock
 
 import numpy as np
 
@@ -38,6 +40,11 @@ class ROXInteractive:
         self.observation, _ = env.reset()
         self.speaker = None
         self._ollama_start_attempted = False
+        self._interrupt_requested = Event()
+        self._command_active = Event()
+        self._command_dequeued = Event()
+        self._command_lock = Lock()
+        self._cancel_dequeued = False
 
     def say(self, message: str) -> None:
         print(f"ROX: {message}")
@@ -92,10 +99,21 @@ class ROXInteractive:
                     return None
             return None
 
+    def interrupt(self) -> None:
+        """Request a cooperative stop; the active simulation loop applies zero action."""
+        self._interrupt_requested.set()
+
     def advance(self, action: np.ndarray, seconds: float = 0.5) -> dict:
         steps = max(1, min(100, round(seconds * 20)))
         result = {}
         for _ in range(steps):
+            if self._interrupt_requested.is_set():
+                self._interrupt_requested.clear()
+                zero_action = np.zeros(18, dtype=np.float32)
+                self.observation, reward, terminated, truncated, info = self.env.step(zero_action)
+                result = {"reward": reward, "terminated": terminated, "truncated": truncated,
+                          "interrupted": True, **info}
+                break
             self.observation, reward, terminated, truncated, info = self.env.step(action)
             result = {"reward": reward, "terminated": terminated, "truncated": truncated, **info}
             if terminated or truncated:
@@ -111,10 +129,30 @@ class ROXInteractive:
             raise EOFError
         if command in {"help", "what can you do"}:
             self.say(
-                "I can report simulator state and inspect simulator ground-truth objects, move the base, rotate the turret, "
-                "move the three arms, run short command sequences, and attempt the trained reach task. "
+                "I can report simulator state, inspect camera detections, move the base and three arms, "
+                "navigate to explicit simulator coordinates (for example: navigate to x=1.0 z=-2.0), "
+                "run short command sequences, and attempt the trained reach task. "
                 "Grasping and delivery are not implemented; camera detection needs --vision-model."
             )
+            return
+        navigation_goal = parse_navigation_goal(command)
+        if navigation_goal is not None:
+            self.say(
+                f"Starting a bounded simulator navigation mission to x={navigation_goal[0]:.2f}, "
+                f"z={navigation_goal[1]:.2f} metres."
+            )
+            result = self.env.navigate_to(
+                navigation_goal,
+                cancel_event=self._interrupt_requested,
+            )
+            self._interrupt_requested.clear()
+            status = result.get("status", "unknown")
+            if status == "reached_goal":
+                self.say(f"Navigation complete. Reached the requested simulator coordinates in {result.get('steps', 0)} steps.")
+            elif status == "cancelled":
+                self.say("Navigation cancelled. Base command stopped.")
+            else:
+                self.say(f"Navigation stopped safely: {status} after {result.get('steps', 0)} steps.")
             return
         if command in {"status", "where are you", "what are you doing", "report"}:
             self.say(json.dumps(state, ensure_ascii=False))
@@ -155,7 +193,8 @@ class ROXInteractive:
             except Exception as exc:
                 self.say(f"Camera perception failed: {exc}")
             return
-        if command in {"stop", "halt", "freeze"}:
+        if command in {"stop", "halt", "freeze", "emergency stop", "cancel"}:
+            self.interrupt()
             self.advance(np.zeros(18, dtype=np.float32), 0.1)
             self.say("Stopped.")
             return
@@ -169,15 +208,17 @@ class ROXInteractive:
             while time.monotonic() < deadline:
                 action, _ = self.model.predict(self.observation, deterministic=True)
                 result = self.advance(np.asarray(action, dtype=np.float32), 0.05)
-                if result.get("terminated") or result.get("truncated"):
+                if result.get("terminated") or result.get("truncated") or result.get("interrupted"):
                     break
-            if result.get("terminated"):
+            if result.get("interrupted"):
+                self.say("Reach task interrupted.")
+            elif result.get("terminated"):
                 self.say(f"Reach task completed. Final distance: {result.get('distance_m', 0):.3f} metres.")
             else:
                 self.say(f"Reach task did not complete. Current distance: {result.get('distance_m', 0):.3f} metres.")
             return
 
-        task = self.llm_planner.plan(text)
+        task = self.llm_planner.plan(text, context=state)
         planner_source = "local LLM planner"
         if task is None:
             # Deterministic grammar is a limited offline fallback, not the primary interpreter.
@@ -189,7 +230,10 @@ class ROXInteractive:
             try:
                 for step in task.steps:
                     before = self.state().get("state", {})
-                    self.advance(np.asarray(step.action, dtype=np.float32), step.seconds)
+                    step_result = self.advance(np.asarray(step.action, dtype=np.float32), step.seconds)
+                    if step_result.get("interrupted"):
+                        self.say("Task interrupted. All remaining steps were cancelled.")
+                        return
                     after = self.state().get("state", {})
                     executed.append(step.phrase)
                     changed = motion_confirmed(before, after, step.action)
@@ -222,7 +266,75 @@ class ROXInteractive:
             )
 
 
-def voice_loop(agent: ROXInteractive, model_path: Path) -> None:
+def extract_wake_command(text: str, wake_word: str | None = "rox") -> str | None:
+    """Return the command only when the configured wake word prefixes the utterance."""
+    normalized = " ".join(text.lower().strip().split())
+    if not normalized:
+        return None
+    if wake_word is None:
+        return normalized
+    word = wake_word.strip().lower()
+    if not word:
+        raise ValueError("wake_word cannot be empty; use None to disable wake-word gating.")
+    pattern = r"^(?:(?:hey|okay|ok)\s+)?" + re.escape(word) + r"\b[\s,:.!-]*(.*)$"
+    match = re.match(pattern, normalized)
+    return match.group(1).strip() if match else None
+
+
+def recognition_confidence(payload: dict) -> float | None:
+    """Return mean Vosk word confidence when the recognizer supplies it."""
+    words = payload.get("result")
+    if not isinstance(words, list):
+        return None
+    values = [
+        float(item["conf"])
+        for item in words
+        if isinstance(item, dict)
+        and isinstance(item.get("conf"), (int, float))
+        and 0.0 <= float(item["conf"]) <= 1.0
+    ]
+    return sum(values) / len(values) if values else None
+
+
+def pcm_rms(audio: bytes) -> float:
+    """Measure 16-bit mono PCM energy for configurable voice-activity gating."""
+    if not audio:
+        return 0.0
+    samples = np.frombuffer(audio, dtype=np.int16).astype(np.float32)
+    if samples.size == 0:
+        return 0.0
+    return float(np.sqrt(np.mean(samples * samples)))
+
+
+def parse_navigation_goal(text: str) -> tuple[float, float] | None:
+    """Parse an explicit simulator coordinate goal; never guess named destinations."""
+    normalized = " ".join(text.lower().strip().split())
+    match = re.fullmatch(
+        r"(?:navigate|go|move) to x\s*=?\s*(-?\d+(?:\.\d+)?)\s*(?:,\s*|\s+)z\s*=?\s*(-?\d+(?:\.\d+)?)",
+        normalized,
+    )
+    if match is None:
+        return None
+    x_m, z_m = float(match.group(1)), float(match.group(2))
+    if not np.isfinite(x_m) or not np.isfinite(z_m):
+        return None
+    return x_m, z_m
+
+
+def voice_loop(
+    agent: ROXInteractive,
+    model_path: Path,
+    *,
+    wake_word: str | None = "rox",
+    vad_threshold: float = 120.0,
+    confidence_threshold: float = 0.35,
+) -> None:
+    if vad_threshold < 0 or not np.isfinite(vad_threshold):
+        raise ValueError("VAD threshold must be finite and non-negative.")
+    if not 0.0 <= confidence_threshold <= 1.0:
+        raise ValueError("Confidence threshold must be between 0 and 1.")
+    if wake_word is not None and not wake_word.strip():
+        raise ValueError("Wake word cannot be empty.")
     try:
         import sounddevice as sd
         from vosk import KaldiRecognizer, Model
@@ -230,10 +342,12 @@ def voice_loop(agent: ROXInteractive, model_path: Path) -> None:
         raise RuntimeError("Voice mode requires the speech extra.") from exc
     sample_rate = 16000
     recognizer = KaldiRecognizer(Model(str(model_path)), sample_rate)
+    recognizer.SetWords(True)
     from queue import Empty, Full, Queue
     from threading import Thread
 
-    agent.say("Voice control is ready. Speak naturally. Say shut down ROX to exit.")
+    wake_status = f"Say '{wake_word}' before each command." if wake_word else "Wake-word gating is disabled."
+    agent.say(f"Voice control is ready. {wake_status} Say 'stop' at any time to interrupt.")
     pending: Queue[str | None] = Queue(maxsize=1)
 
     def command_worker() -> None:
@@ -241,29 +355,79 @@ def voice_loop(agent: ROXInteractive, model_path: Path) -> None:
             phrase = pending.get()
             if phrase is None:
                 return
+            agent._command_dequeued.set()
+            with agent._command_lock:
+                if agent._cancel_dequeued:
+                    agent._cancel_dequeued = False
+                    agent._command_dequeued.clear()
+                    continue
+                agent._command_active.set()
+                agent._command_dequeued.clear()
             try:
                 agent.execute(phrase)
             except Exception as exc:
                 agent.say(f"Command failed safely: {exc}")
+            finally:
+                with agent._command_lock:
+                    agent._command_active.clear()
+                    # A stop received during a non-motion operation must not
+                    # leak into the next command after this one has finished.
+                    agent._interrupt_requested.clear()
 
     worker = Thread(target=command_worker, name="rox-command-worker", daemon=True)
     worker.start()
+    segment_has_voice = False
     try:
         with sd.RawInputStream(samplerate=sample_rate, blocksize=4000, dtype="int16", channels=1) as microphone:
             while True:
                 data, overflowed = microphone.read(4000)
                 if overflowed:
                     print("[Audio warning] Microphone buffer overflow; audio is being drained while ROX works.")
-                if recognizer.AcceptWaveform(bytes(data)):
-                    phrase = str(json.loads(recognizer.Result()).get("text", "")).strip()
-                    if phrase:
-                        print("You: " + phrase)
-                        if phrase in {"shut down rox", "close rox", "exit rox", "quit"}:
-                            break
+                pcm = bytes(data)
+                if pcm_rms(pcm) >= vad_threshold:
+                    segment_has_voice = True
+                # Feed silence as well: Vosk needs it to detect utterance boundaries.
+                if recognizer.AcceptWaveform(pcm):
+                    payload = json.loads(recognizer.Result())
+                    phrase = str(payload.get("text", "")).strip()
+                    has_voice = segment_has_voice
+                    segment_has_voice = False
+                    if not phrase or not has_voice:
+                        continue
+                    print("You: " + phrase)
+                    normalized = " ".join(phrase.lower().strip().split())
+                    stop_phrases = {"stop", "halt", "freeze", "emergency stop", "cancel", "stop rox", "rox stop"}
+                    if normalized in stop_phrases:
+                        send_idle_stop = False
+                        with agent._command_lock:
+                            if agent._command_active.is_set():
+                                agent.interrupt()
+                            elif agent._command_dequeued.is_set():
+                                agent._cancel_dequeued = True
+                            else:
+                                send_idle_stop = True
                         try:
-                            pending.put_nowait(phrase)
-                        except Full:
-                            print("[ROX busy] Current task and one queued command are already being processed.")
+                            pending.get_nowait()
+                        except Empty:
+                            pass
+                        if send_idle_stop:
+                            agent.advance(np.zeros(18, dtype=np.float32), 0.1)
+                        print("[VOICE] Stop request processed; active motion received or was sent a zero-action command.")
+                        continue
+                    command = extract_wake_command(phrase, wake_word)
+                    if command is None:
+                        continue
+                    confidence = recognition_confidence(payload)
+                    if confidence is not None and confidence < confidence_threshold:
+                        agent.say("I did not recognize that clearly. Please repeat the command.")
+                        continue
+                    if not command:
+                        agent.say("I'm listening.")
+                        continue
+                    try:
+                        pending.put_nowait(command)
+                    except Full:
+                        print("[ROX busy] One command is already queued; this utterance was not accepted.")
     finally:
         try:
             pending.get_nowait()
@@ -302,9 +466,20 @@ def main() -> None:
     parser.add_argument("--tts", action="store_true", help="Enable local spoken replies (pyttsx3).")
     parser.add_argument("--voice", action="store_true", help="Use continuous microphone input without typing.")
     parser.add_argument("--vosk-model", type=Path, default=None, help="Path to an unpacked Vosk model.")
+    parser.add_argument("--wake-word", default="rox", help="Wake word required before spoken commands.")
+    parser.add_argument("--no-wake-word", dest="wake_word", action="store_const", const=None,
+                        help="Accept every recognized utterance without wake-word gating.")
+    parser.add_argument("--voice-vad-threshold", type=float, default=120.0,
+                        help="Minimum 16-bit PCM RMS for speech activity (default: 120).")
+    parser.add_argument("--voice-confidence-threshold", type=float, default=0.35,
+                        help="Minimum mean Vosk word confidence when available (default: 0.35).")
     parser.add_argument("--ollama-model", default="qwen2.5:1.5b")
     parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     args = parser.parse_args()
+    if args.voice_vad_threshold < 0 or not np.isfinite(args.voice_vad_threshold):
+        parser.error("--voice-vad-threshold must be finite and non-negative.")
+    if not 0.0 <= args.voice_confidence_threshold <= 1.0:
+        parser.error("--voice-confidence-threshold must be between 0 and 1.")
     startup_errors = validate_startup_args(args)
     if startup_errors:
         parser.error("Startup validation failed: " + "; ".join(startup_errors))
@@ -312,13 +487,13 @@ def main() -> None:
     # Initialize optional adapters before launching Godot, so missing packages
     # or invalid local model assets fail without leaving a simulator process.
     speaker = None
-    if args.tts or args.voice:
+    if args.voice:
         try:
             import sounddevice  # noqa: F401
             import vosk  # noqa: F401
         except ImportError as exc:
-            parser.error(f"Voice mode requires the speech extra: {exc}")
-    if args.tts:
+            parser.error(f"Microphone recognition requires the speech extra: {exc}")
+    if args.tts or args.voice:
         from rox.robotics.multimodal_backends import Pyttsx3SpeechOutputBackend
         try:
             speaker = Pyttsx3SpeechOutputBackend()
@@ -349,7 +524,7 @@ def main() -> None:
         print("[READY] PPO reach policy loaded")
     print("[READY] Godot executable and training project validated")
     print("[READY] Vosk speech recognition configured" if args.voice else "[OFF] Microphone control (use --voice)")
-    print("[READY] TTS speech output configured" if speaker is not None else "[OFF] Spoken replies (use --tts)")
+    print("[READY] TTS speech output configured" if speaker is not None else "[OFF] Spoken replies (use --tts or --voice)")
     print("[READY] YOLO camera detector configured" if vision is not None else "[OFF] Object detection (requires --vision-model and compatible weights)")
     env = GodotReachEnv(
         Path(__file__).resolve().parents[1] / "Training",
@@ -364,7 +539,13 @@ def main() -> None:
         if args.voice:
             if args.vosk_model is None:
                 parser.error("--voice requires --vosk-model")
-            voice_loop(agent, args.vosk_model)
+            voice_loop(
+                agent,
+                args.vosk_model,
+                wake_word=args.wake_word,
+                vad_threshold=args.voice_vad_threshold,
+                confidence_threshold=args.voice_confidence_threshold,
+            )
         else:
             agent.say("Use --voice for hands-free microphone control.")
             while True:

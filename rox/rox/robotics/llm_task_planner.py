@@ -17,12 +17,12 @@ import urllib.request
 from rox.robotics.task_planner import MotionStep, ParsedTask
 
 _ACTIONS: dict[str, tuple[int, float]] = {
-    "move_forward": (0, 1.0),
-    "move_backward": (0, -1.0),
-    "move_left": (1, -1.0),
-    "move_right": (1, 1.0),
-    "turn_left": (2, -1.0),
-    "turn_right": (2, 1.0),
+    "move_forward": (1, -1.0),
+    "move_backward": (1, 1.0),
+    "move_left": (0, -1.0),
+    "move_right": (0, 1.0),
+    "turn_left": (2, 1.0),
+    "turn_right": (2, -1.0),
     "rotate_turret_left": (3, -0.65),
     "rotate_turret_right": (3, 0.65),
     "raise_left_arm": (5, 0.65),
@@ -64,14 +64,19 @@ class OllamaTaskPlanner:
         self.timeout = timeout
         self._start_attempted = False
 
-    def _request(self, text: str) -> dict:
+    def _request(self, text: str, context: dict | None = None) -> dict:
         payload = json.dumps({
             "model": self.model,
             "stream": False,
             "format": "json",
             "messages": [
                 {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": text},
+                {"role": "user", "content": (
+                    "Observed simulator state (use only as current facts):\n"
+                    + json.dumps(context, ensure_ascii=False, default=str)
+                    + "\nUser objective: " + text
+                    if context is not None else text
+                )},
             ],
             "options": {"temperature": 0.0},
         }).encode("utf-8")
@@ -107,10 +112,10 @@ class OllamaTaskPlanner:
             raise ValueError("Task plan must be a JSON object.")
         return decoded
 
-    def plan(self, text: str) -> ParsedTask | None:
-        """Return a validated primitive-action plan, or None when unsupported."""
+    def plan(self, text: str, *, context: dict | None = None) -> ParsedTask | None:
+        """Return a validated primitive-action plan grounded in current state."""
         try:
-            payload = self._request(text)
+            payload = self._request(text, context=context)
             raw_steps = payload.get("steps")
             if not isinstance(raw_steps, list) or not 1 <= len(raw_steps) <= 6:
                 return None

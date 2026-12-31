@@ -22,23 +22,25 @@ class ParsedTask:
 
 
 _DIRECTIONS = {
-    "move forward": (1.0, 0.0, 0.0),
-    "go forward": (1.0, 0.0, 0.0),
-    "go straight": (1.0, 0.0, 0.0),
-    "move ahead": (1.0, 0.0, 0.0),
-    "move backward": (-1.0, 0.0, 0.0),
-    "go backward": (-1.0, 0.0, 0.0),
-    "move back": (-1.0, 0.0, 0.0),
-    "go back": (-1.0, 0.0, 0.0),
-    "reverse": (-1.0, 0.0, 0.0),
-    "move left": (0.0, -1.0, 0.0),
-    "go left": (0.0, -1.0, 0.0),
-    "move right": (0.0, 1.0, 0.0),
-    "go right": (0.0, 1.0, 0.0),
-    "turn left": (0.0, 0.0, -1.0),
-    "rotate left": (0.0, 0.0, -1.0),
-    "turn right": (0.0, 0.0, 1.0),
-    "rotate right": (0.0, 0.0, 1.0),
+    # Godot base axes are world X (action 0) and world Z (action 1).
+    # At zero yaw, the robot faces -Z and its left side is -X.
+    "move forward": (0.0, -1.0, 0.0),
+    "go forward": (0.0, -1.0, 0.0),
+    "go straight": (0.0, -1.0, 0.0),
+    "move ahead": (0.0, -1.0, 0.0),
+    "move backward": (0.0, 1.0, 0.0),
+    "go backward": (0.0, 1.0, 0.0),
+    "move back": (0.0, 1.0, 0.0),
+    "go back": (0.0, 1.0, 0.0),
+    "reverse": (0.0, 1.0, 0.0),
+    "move left": (-1.0, 0.0, 0.0),
+    "go left": (-1.0, 0.0, 0.0),
+    "move right": (1.0, 0.0, 0.0),
+    "go right": (1.0, 0.0, 0.0),
+    "turn left": (0.0, 0.0, 1.0),
+    "rotate left": (0.0, 0.0, 1.0),
+    "turn right": (0.0, 0.0, -1.0),
+    "rotate right": (0.0, 0.0, -1.0),
 }
 
 # Action layout: base[0:3], turret[3], left arm[4:9],

@@ -2,6 +2,7 @@ import json
 import os
 import socket
 import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +14,7 @@ from rox.robotics.contracts import JointLimit
 from rox.robotics.controller import RobotController
 from rox.robotics.godot_env import GodotReachEnv, _GodotCommandSink
 from rox.robotics.multimodal import CameraIntrinsics, estimate_camera_position
+from rox.robotics.navigation import NavigationCommand
 from rox.robotics.runtime import RobotRuntime
 from rox.robotics.leases import ControlLeaseManager
 from rox.robotics.safety import SafetySupervisor
@@ -42,7 +44,7 @@ def test_godot_reach_action_validation_without_launching_process():
     env.runtime = RobotRuntime(env.controller, leases=ControlLeaseManager(clock=lambda: clock[0]))
     env.runtime.arm(operator_confirmed=True)
     env._lease = env.runtime.acquire_control("test", ttl_s=2.0)
-    clock[0] = 3.0  # Simulate PPO startup taking longer than the initial lease.
+    clock[0] = 3.0
     obs, reward, terminated, truncated, info = env.step(np.zeros(18, dtype=np.float32))
     assert env.runtime.leases.valid(env._lease.token)
     assert obs.shape == (30,)
@@ -51,6 +53,37 @@ def test_godot_reach_action_validation_without_launching_process():
     assert not terminated and not truncated
     with pytest.raises(ValueError):
         env.step(np.array([0.1], dtype=np.float32))
+
+
+def test_navigation_mission_replans_and_stops_after_goal(monkeypatch):
+    env = object.__new__(GodotReachEnv)
+    scan_sequences = iter((10, 11, 12))
+    env.read_scan = lambda: type("Scan", (), {"sequence": next(scan_sequences)})()
+    first = NavigationCommand(0.4, -0.2, False, (0.4, -0.2), ((0.0, 0.0), (0.4, -0.2)))
+    reached = NavigationCommand(0.0, 0.0, True, (0.4, -0.2), ((0.0, 0.0), (0.4, -0.2)))
+    planned = iter((first, reached))
+    env.plan_navigation_step = lambda grid, controller, goal: next(planned)
+    sent_actions = []
+
+    def fake_step(action):
+        sent_actions.append(np.asarray(action).copy())
+        return np.zeros(30, dtype=np.float32), 0.0, False, False, {"base_collision_blocked": False}
+
+    env.step = fake_step
+    result = env.navigate_to((0.4, -0.2), max_steps=4)
+    assert result["status"] == "reached_goal"
+    assert result["steps"] == 1
+    assert len(sent_actions) == 2
+    assert np.allclose(sent_actions[0][:3], [0.4, -0.2, 0.0])
+    assert np.count_nonzero(sent_actions[-1]) == 0
+
+
+def test_navigation_mission_rejects_invalid_limits_and_goal():
+    env = object.__new__(GodotReachEnv)
+    with pytest.raises(ValueError):
+        env.navigate_to((0.0, 0.0), max_steps=0)
+    with pytest.raises(ValueError):
+        env.navigate_to((float("nan"), 0.0))
 
 
 def test_godot_training_project_live_bridge():
@@ -72,6 +105,7 @@ def test_godot_training_project_live_bridge():
         assert isinstance(terminated, bool)
         assert isinstance(truncated, bool)
         assert info["steps"] == 1
+        assert info["base_collision_blocked"] is False
         probe = env_a.capture_spatial_probe()
         assert probe["available"] is True
         assert probe["source"] == "godot_training_ground_truth"
@@ -80,10 +114,17 @@ def test_godot_training_project_live_bridge():
         estimate = estimate_camera_position(tuple(probe["pixel_center"]), float(probe["depth_m"]), intrinsics, depth_source=probe["source"])
         assert estimate is not None
         assert np.allclose(estimate.position_camera_m, probe["camera_position_m"], atol=0.03)
+
+        env_a.reset(options={"target_at_tool": True})
+        time.sleep(0.15)
+        grasp = env_a.gripper_command("close")
+        assert grasp["verified"] is True
+        assert grasp["operation"] == "close"
+        release = env_a.gripper_command("open")
+        assert release["released"] is True
     finally:
         env_a.close()
         env_b.close()
-
 
 
 def test_godot_bridge_reuses_one_tcp_connection_for_multiple_requests():
@@ -146,3 +187,82 @@ def test_spatial_probe_validation_without_launching_godot():
     env._request = lambda method, params=None: {"available": True}
     with pytest.raises(RuntimeError):
         env.capture_spatial_probe()
+
+
+def test_godot_training_environment_profiles_are_seeded_and_diverse():
+    binary = os.environ.get("ROX_GODOT_BIN")
+    if not binary:
+        pytest.skip("Godot executable is not configured.")
+    project = Path(__file__).resolve().parents[1] / "Training"
+    env = GodotReachEnv(project, godot_binary=binary, port=5142)
+    try:
+        profiles = []
+        observations = {}
+        infos = {}
+        for seed in range(10):
+            observation, info = env.reset(seed=seed)
+            profiles.append(info["environment_profile"])
+            observations[seed] = observation.copy()
+            infos[seed] = info
+        assert len(set(profiles)) == 10
+        assert profiles[0] == "empty_indoor"
+        assert profiles[8] == "dynamic_obstacles"
+        assert infos[0]["obstacle_count"] == 0
+        assert infos[8]["obstacle_count"] > 0
+
+        repeated, repeated_info = env.reset(seed=3)
+        assert repeated_info["environment_profile"] == infos[3]["environment_profile"]
+        assert np.allclose(repeated, observations[3])
+    finally:
+        env.close()
+
+
+def test_dynamic_training_profile_moves_a_physics_obstacle():
+    binary = os.environ.get("ROX_GODOT_BIN")
+    if not binary:
+        pytest.skip("Godot executable is not configured.")
+    project = Path(__file__).resolve().parents[1] / "Training"
+    env = GodotReachEnv(project, godot_binary=binary, port=5143)
+    try:
+        _, info = env.reset(seed=8)
+        assert info["environment_profile"] == "dynamic_obstacles"
+        before = env._request("state")["obstacle_positions_world_m"][0][0]
+        time.sleep(0.25)
+        after = env._request("state")["obstacle_positions_world_m"][0][0]
+        assert abs(after - before) > 0.01
+    finally:
+        env.close()
+
+
+
+def test_navigation_mission_stops_when_cancelled():
+    env = object.__new__(GodotReachEnv)
+    sent_actions = []
+    env.step = lambda action: sent_actions.append(np.asarray(action).copy()) or (
+        np.zeros(30, dtype=np.float32), 0.0, False, False, {}
+    )
+    class Cancelled:
+        @staticmethod
+        def is_set():
+            return True
+
+    result = env.navigate_to((1.0, 1.0), cancel_event=Cancelled())
+    assert result["status"] == "cancelled"
+    assert len(sent_actions) == 1
+    assert np.count_nonzero(sent_actions[0]) == 0
+
+
+def test_navigation_mission_stops_when_lidar_sequence_stalls():
+    env = object.__new__(GodotReachEnv)
+    env.read_scan = lambda: type("Scan", (), {"sequence": 7})()
+    env.plan_navigation_step = lambda grid, controller, goal: NavigationCommand(
+        0.2, 0.0, False, (0.2, 0.0), ((0.0, 0.0), (0.2, 0.0))
+    )
+    sent_actions = []
+    env.step = lambda action: sent_actions.append(np.asarray(action).copy()) or (
+        np.zeros(30, dtype=np.float32), 0.0, False, False, {}
+    )
+    result = env.navigate_to((1.0, 0.0), max_steps=3, scan_timeout_s=0.01)
+    assert result["status"] == "sensor_stale"
+    assert len(sent_actions) == 2
+    assert np.count_nonzero(sent_actions[-1]) == 0

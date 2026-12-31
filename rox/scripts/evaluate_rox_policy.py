@@ -26,7 +26,7 @@ def main() -> None:
     results = []
     try:
         for episode in range(args.episodes):
-            observation, _ = env.reset(seed=episode)
+            observation, reset_info = env.reset(seed=episode)
             total_reward = 0.0
             info = {}
             while True:
@@ -36,6 +36,8 @@ def main() -> None:
                 if terminated or truncated:
                     results.append({
                         "episode": episode,
+                        "environment_profile": reset_info.get("environment_profile", "unknown"),
+                        "environment_seed": reset_info.get("environment_seed", episode),
                         "success": bool(terminated),
                         "steps": int(info.get("steps", 0)),
                         "final_distance_m": float(info.get("distance_m", 0.0)),
@@ -46,12 +48,26 @@ def main() -> None:
         env.close()
 
     successes = sum(1 for result in results if result["success"])
+    by_environment: dict[str, list[dict]] = {}
+    for result in results:
+        by_environment.setdefault(result["environment_profile"], []).append(result)
+    environment_summary = {}
+    for profile, profile_results in sorted(by_environment.items()):
+        profile_successes = sum(1 for result in profile_results if result["success"])
+        environment_summary[profile] = {
+            "episodes": len(profile_results),
+            "successes": profile_successes,
+            "success_rate": profile_successes / len(profile_results),
+            "mean_steps": sum(result["steps"] for result in profile_results) / len(profile_results),
+            "mean_final_distance_m": sum(result["final_distance_m"] for result in profile_results) / len(profile_results),
+        }
     print(json.dumps({
         "episodes": len(results),
         "successes": successes,
         "success_rate": successes / len(results),
         "mean_steps": sum(result["steps"] for result in results) / len(results),
         "mean_final_distance_m": sum(result["final_distance_m"] for result in results) / len(results),
+        "by_environment": environment_summary,
         "results": results,
     }, indent=2))
 

@@ -24,11 +24,28 @@ class ControlLeaseManager:
         self._clock = clock
         self._lock = RLock()
         self._lease: LeaseSnapshot | None = None
+        self._last_clock: float | None = None
+
+    def _now_locked(self) -> float:
+        try:
+            now = self._clock()
+        except Exception as exc:
+            self._lease = None
+            raise RuntimeError("Control lease clock failed; lease cleared.") from exc
+        if isinstance(now, bool) or not isinstance(now, (int, float)) or not isfinite(now):
+            self._lease = None
+            raise RuntimeError("Control lease clock returned an invalid value; lease cleared.")
+        now = float(now)
+        if self._last_clock is not None and now < self._last_clock:
+            self._lease = None
+            raise RuntimeError("Control lease clock moved backwards; lease cleared.")
+        self._last_clock = now
+        return now
 
     def acquire(self, owner: str, *, ttl_s: float = 0.35) -> LeaseSnapshot:
         self._validate(owner, ttl_s)
         with self._lock:
-            now = self._clock()
+            now = self._now_locked()
             if self._lease is not None and now < self._lease.expires_at:
                 raise PermissionError("Control is already leased to another session.")
             self._lease = LeaseSnapshot(uuid4().hex, owner, now + ttl_s)
@@ -38,7 +55,7 @@ class ControlLeaseManager:
         self._validate("refresh", ttl_s)
         with self._lock:
             lease = self._lease
-            now = self._clock()
+            now = self._now_locked()
             if lease is None or lease.token != token or now >= lease.expires_at:
                 self._lease = None
                 raise PermissionError("Control lease is missing, expired, or belongs to another session.")
@@ -60,7 +77,7 @@ class ControlLeaseManager:
         lease = self._lease
         if lease is None:
             return False
-        if self._clock() >= lease.expires_at:
+        if self._now_locked() >= lease.expires_at:
             self._lease = None
             return False
         return lease.token == token
@@ -78,7 +95,9 @@ class ControlLeaseManager:
 
     def expire(self) -> bool:
         with self._lock:
-            if self._lease is None or self._clock() < self._lease.expires_at:
+            if self._lease is None:
+                return False
+            if self._now_locked() < self._lease.expires_at:
                 return False
             self._lease = None
             return True

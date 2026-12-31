@@ -25,8 +25,11 @@ class SafetySupervisor:
         max_yaw_component: float = 0.25,
         clock: Callable[[], float] = monotonic,
     ) -> None:
-        if max_base_component <= 0 or max_yaw_component <= 0:
-            raise ValueError("Motion limits must be positive.")
+        for name, value in (("max_base_component", max_base_component), ("max_yaw_component", max_yaw_component)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive.")
+        if not callable(clock):
+            raise TypeError("clock must be callable.")
         self.joint_limits = joint_limits or {}
         self.max_base_component = max_base_component
         self.max_yaw_component = max_yaw_component
@@ -35,14 +38,26 @@ class SafetySupervisor:
         self.reason = "Awaiting operator arming."
         self._last_command_at: float | None = None
 
+    def _read_clock(self) -> float:
+        try:
+            now = self._clock()
+        except Exception as exc:
+            self.emergency_stop("Safety clock failed.")
+            raise RuntimeError("Safety clock failed; E-stop latched.") from exc
+        if isinstance(now, bool) or not isinstance(now, (int, float)) or not isfinite(now):
+            self.emergency_stop("Safety clock returned an invalid timestamp.")
+            raise RuntimeError("Safety clock returned a non-finite timestamp; E-stop latched.")
+        return float(now)
+
     def arm(self, *, operator_confirmed: bool) -> None:
         if self.state is SafetyState.ESTOP:
             raise PermissionError("E-stop is latched; reset it before arming.")
         if operator_confirmed is not True:
             raise PermissionError("Explicit operator confirmation is required.")
+        now = self._read_clock()
         self.state = SafetyState.ARMED
         self.reason = "Armed by operator."
-        self._last_command_at = self._clock()
+        self._last_command_at = now
 
     def disarm(self, reason: str = "Operator disarmed.") -> None:
         self.state = SafetyState.DISARMED
@@ -90,14 +105,25 @@ class SafetySupervisor:
                 raise ValueError(f"Base axis '{axis}' exceeds the configured software limit.")
 
     def note_command(self) -> None:
-        self._last_command_at = self._clock()
+        if self.state is not SafetyState.ARMED:
+            raise PermissionError("Cannot refresh the command watchdog while disarmed.")
+        now = self._read_clock()
+        if self._last_command_at is not None and now < self._last_command_at:
+            self.emergency_stop("Safety clock moved backwards.")
+            raise RuntimeError("Safety clock moved backwards; E-stop latched.")
+        self._last_command_at = now
 
     def watchdog_expired(self, timeout_s: float) -> bool:
-        if timeout_s <= 0:
-            raise ValueError("Watchdog timeout must be positive.")
+        if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or not isfinite(timeout_s) or timeout_s <= 0:
+            raise ValueError("Watchdog timeout must be finite and positive.")
         if self.state is not SafetyState.ARMED or self._last_command_at is None:
             return False
-        if self._clock() - self._last_command_at > timeout_s:
+        now = self._read_clock()
+        elapsed = now - self._last_command_at
+        if elapsed < 0:
+            self.emergency_stop("Safety clock moved backwards.")
+            return True
+        if elapsed > timeout_s:
             self.emergency_stop("Command watchdog expired.")
             return True
         return False

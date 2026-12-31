@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import isfinite
-from typing import Iterable
+from typing import Iterable, Protocol
 
 
 @dataclass(frozen=True)
@@ -14,6 +14,7 @@ class LaserScan:
     angle_increment_rad: float
     range_min_m: float
     range_max_m: float
+    sequence: int = 0
 
     @classmethod
     def create(
@@ -24,6 +25,7 @@ class LaserScan:
         angle_increment_rad: float,
         range_min_m: float,
         range_max_m: float,
+        sequence: int = 0,
     ) -> "LaserScan":
         values = tuple(float(value) for value in ranges_m)
         scalars = (angle_min_rad, angle_increment_rad, range_min_m, range_max_m)
@@ -31,10 +33,12 @@ class LaserScan:
             raise ValueError("A scan needs samples and finite angular/range metadata.")
         if angle_increment_rad == 0 or range_min_m < 0 or range_max_m <= range_min_m:
             raise ValueError("Invalid scan angle increment or range bounds.")
+        if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 0:
+            raise ValueError("Scan sequence must be a non-negative integer.")
         if any(not isfinite(value) or value < 0 for value in values):
             raise ValueError("Range samples must be finite and non-negative.")
         return cls(values, float(angle_min_rad), float(angle_increment_rad),
-                   float(range_min_m), float(range_max_m))
+                   float(range_min_m), float(range_max_m), sequence)
 
     @property
     def valid_ranges_m(self) -> tuple[float, ...]:
@@ -54,6 +58,14 @@ class LaserScan:
             raise ValueError("Obstacle threshold must be finite and positive.")
         nearest = self.nearest_obstacle_m()
         return nearest is not None and nearest <= threshold_m
+
+
+class LidarSource(Protocol):
+    """Hardware-neutral source contract for simulated or physical 2D LiDAR."""
+
+    def read_scan(self) -> LaserScan:
+        """Return one validated scan with distances in metres and angles in radians."""
+        ...
 
 
 @dataclass(frozen=True)
