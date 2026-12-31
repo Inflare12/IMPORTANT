@@ -1,5 +1,7 @@
 extends "res://rox_model.gd"
 
+const LIDAR_SCRIPT = preload("res://rox_lidar.gd")
+
 const MAX_STEPS := 300
 const ACTION_RATE := 1.8
 const SUCCESS_DISTANCE := 0.13
@@ -33,7 +35,7 @@ func _build_training_world() -> void:
 	training_camera.look_at(Vector3(0.0, 1.0, 0.0))
 	training_camera.current = true
 
-	lidar_sensor = ROXLidar2D.new()
+	lidar_sensor = LIDAR_SCRIPT.new()
 	lidar_sensor.name = "ROXLidar2D"
 	chassis.add_child(lidar_sensor)
 	lidar_sensor.position = Vector3(0.0, 0.48, 0.0)
