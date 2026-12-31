@@ -72,6 +72,14 @@ def test_wake_word_gate_accepts_natural_command_prefixes():
     assert MODULE.extract_wake_command("move forward", None) == "move forward"
 
 
+def test_voice_shutdown_phrases_do_not_end_the_simulation_session():
+    assert MODULE.is_voice_shutdown_command("quit")
+    assert MODULE.is_voice_shutdown_command("  EXIT  ")
+    assert MODULE.is_voice_shutdown_command("shutdown")
+    assert not MODULE.is_voice_shutdown_command("stop")
+    assert not MODULE.is_voice_shutdown_command("navigate to x=1 z=2")
+
+
 def test_vosk_confidence_and_pcm_voice_activity_helpers():
     confidence = MODULE.recognition_confidence({
         "result": [{"conf": 0.8}, {"conf": 0.6}, {"word": "ignored"}]
