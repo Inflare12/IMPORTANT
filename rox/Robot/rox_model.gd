@@ -147,6 +147,7 @@ func _add_camera(parent: Node3D, node_name: String, offset: Vector3, angles: Vec
 	camera.fov = 72.0
 	camera.near = 0.03
 	camera.far = 18.0
+	camera.cull_mask = 1
 	parent.add_child(camera)
 	cameras.append(camera)
 	return camera
