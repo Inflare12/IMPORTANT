@@ -19,6 +19,7 @@ from rox.robotics.contracts import JointLimit, RobotCommand
 from rox.robotics.controller import RobotController
 from rox.robotics.runtime import RobotRuntime
 from rox.robotics.safety import SafetySupervisor
+from rox.robotics.sensors import LaserScan
 
 
 class _GodotCommandSink:
@@ -222,6 +223,25 @@ class GodotReachEnv(gym.Env):
             if any(key not in payload for key in required):
                 raise RuntimeError("Godot spatial probe is missing calibrated measurements.")
         return payload
+
+    def lidar_scan(self) -> LaserScan:
+        """Capture a real physics-raycast scan from the running Godot simulation."""
+        payload = self._request("lidar.scan")
+        if payload.get("source") != "godot_physics_raycasts":
+            raise RuntimeError("Godot did not identify the LiDAR source as physics raycasts.")
+        ranges = payload.get("ranges_m")
+        if not isinstance(ranges, list):
+            raise RuntimeError("Godot LiDAR response is missing range samples.")
+        scan = LaserScan.create(
+            ranges,
+            angle_min_rad=float(payload.get("angle_min_rad", float("nan"))),
+            angle_increment_rad=float(payload.get("angle_increment_rad", float("nan"))),
+            range_min_m=float(payload.get("range_min_m", float("nan"))),
+            range_max_m=float(payload.get("range_max_m", float("nan"))),
+        )
+        if payload.get("ray_count") != len(scan.ranges_m):
+            raise RuntimeError("Godot LiDAR ray count does not match its sample array.")
+        return scan
 
     @staticmethod
     def _observation(payload: dict[str, Any]) -> np.ndarray:
