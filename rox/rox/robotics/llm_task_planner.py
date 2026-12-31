@@ -56,6 +56,24 @@ Rules:
 """
 
 
+def wait_for_ollama(base_url: str, *, timeout_s: float = 15.0) -> bool:
+    """Wait for the local Ollama HTTP API instead of guessing its startup time."""
+    deadline = time.monotonic() + max(0.0, timeout_s)
+    endpoint = base_url.rstrip("/") + "/api/tags"
+    while True:
+        try:
+            request = urllib.request.Request(endpoint, method="GET")
+            with urllib.request.urlopen(request, timeout=1.0) as response:
+                if response.status == 200:
+                    json.loads(response.read().decode("utf-8"))
+                    return True
+        except (OSError, urllib.error.URLError, TimeoutError, ValueError):
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.25)
+
+
 class OllamaTaskPlanner:
     def __init__(self, model: str = "qwen2.5:1.5b", base_url: str = "http://127.0.0.1:11434",
                  timeout: float = 25.0) -> None:
@@ -95,7 +113,8 @@ class OllamaTaskPlanner:
                 ["ollama", "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-            time.sleep(2.0)
+            if not wait_for_ollama(self.base_url, timeout_s=min(15.0, self.timeout)):
+                raise TimeoutError("Ollama HTTP API did not become ready after startup.")
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 result = json.loads(response.read().decode("utf-8"))
         content = result.get("message", {}).get("content", "")
