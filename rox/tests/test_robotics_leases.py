@@ -3,6 +3,7 @@ from rox.robotics.controller import RobotController
 from rox.robotics.leases import ControlLeaseManager
 from rox.robotics.runtime import RobotRuntime
 from rox.robotics.safety import SafetySupervisor, SafetyState
+from rox.robotics.telemetry import TelemetryRegistry
 
 
 class Clock:
@@ -140,4 +141,32 @@ def test_runtime_tick_stops_when_control_lease_clock_fails():
     clock.now = float("nan")
     assert runtime.tick() == "control_lease_clock_fault"
     assert sink.stops == 1
+    assert safety.state is SafetyState.DISARMED
+
+
+def test_runtime_stops_when_required_sensor_is_missing_or_stale():
+    clock = Clock()
+    sink = Sink()
+    safety = SafetySupervisor({"shoulder": JointLimit(-1, 1)})
+    leases = ControlLeaseManager(clock=clock)
+    telemetry = TelemetryRegistry(clock=clock)
+    runtime = RobotRuntime(
+        RobotController(sink, safety),
+        leases=leases,
+        telemetry=telemetry,
+        required_sensor_freshness={"lidar": 0.5},
+    )
+    runtime.arm(operator_confirmed=True)
+    runtime.acquire_control("navigation", ttl_s=1.5)
+    assert runtime.tick() == "sensor_unhealthy:lidar"
+    assert sink.stops == 1
+    assert safety.state is SafetyState.DISARMED
+
+    runtime.arm(operator_confirmed=True)
+    runtime.acquire_control("navigation", ttl_s=1.5)
+    telemetry.update("lidar", {"sequence": 1})
+    assert runtime.tick() == "ok"
+    clock.now += 0.6
+    assert runtime.tick() == "sensor_unhealthy:lidar"
+    assert sink.stops == 2
     assert safety.state is SafetyState.DISARMED
