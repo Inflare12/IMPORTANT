@@ -19,7 +19,7 @@ def test_unknown_command_requests_clarification():
 
 
 def test_perception_filters_low_confidence_and_resolves_target():
-    coordinator = TaskCoordinator(minimum_detection_confidence=0.6)
+    coordinator = TaskCoordinator(minimum_detection_confidence=0.6, clock=lambda: 1.0)
     frame = PerceptionFrame(
         timestamp=1.0,
         source="simulated_camera",
@@ -84,3 +84,26 @@ def test_speech_confidence_is_preserved_and_low_confidence_requests_clarificatio
 def test_speech_result_rejects_invalid_confidence():
     with pytest.raises(ValueError):
         SpeechResult("move forward", confidence=float("nan"))
+
+
+def test_task_coordinator_rejects_stale_and_future_perception_frames():
+    coordinator = TaskCoordinator(clock=lambda: 10.0, max_perception_age_s=0.5)
+    stale = PerceptionFrame(
+        timestamp=9.0, source="camera",
+        objects=(DetectedObject("bottle", 0.99),),
+    )
+    future = PerceptionFrame(
+        timestamp=10.1, source="camera",
+        objects=(DetectedObject("bottle", 0.99),),
+    )
+    assert coordinator.grounded_objects(stale) == ()
+    assert coordinator.grounded_objects(future) == ()
+
+
+def test_task_coordinator_accepts_fresh_perception_frame():
+    coordinator = TaskCoordinator(clock=lambda: 10.2, max_perception_age_s=0.5)
+    frame = PerceptionFrame(
+        timestamp=10.0, source="camera",
+        objects=(DetectedObject("bottle", 0.99),),
+    )
+    assert len(coordinator.grounded_objects(frame)) == 1
