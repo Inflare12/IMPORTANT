@@ -16,7 +16,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from threading import Event
+from threading import Event, Lock
 
 import numpy as np
 
@@ -42,6 +42,9 @@ class ROXInteractive:
         self._ollama_start_attempted = False
         self._interrupt_requested = Event()
         self._command_active = Event()
+        self._command_dequeued = Event()
+        self._command_lock = Lock()
+        self._cancel_dequeued = False
 
     def say(self, message: str) -> None:
         print(f"ROX: {message}")
@@ -316,13 +319,21 @@ def voice_loop(
             phrase = pending.get()
             if phrase is None:
                 return
-            agent._command_active.set()
+            agent._command_dequeued.set()
+            with agent._command_lock:
+                if agent._cancel_dequeued:
+                    agent._cancel_dequeued = False
+                    agent._command_dequeued.clear()
+                    continue
+                agent._command_active.set()
+                agent._command_dequeued.clear()
             try:
                 agent.execute(phrase)
             except Exception as exc:
                 agent.say(f"Command failed safely: {exc}")
             finally:
-                agent._command_active.clear()
+                with agent._command_lock:
+                    agent._command_active.clear()
 
     worker = Thread(target=command_worker, name="rox-command-worker", daemon=True)
     worker.start()
@@ -348,14 +359,20 @@ def voice_loop(
                     normalized = " ".join(phrase.lower().strip().split())
                     stop_phrases = {"stop", "halt", "freeze", "emergency stop", "cancel", "stop rox", "rox stop"}
                     if normalized in stop_phrases:
-                        if agent._command_active.is_set():
-                            agent.interrupt()
-                        else:
-                            agent.advance(np.zeros(18, dtype=np.float32), 0.1)
+                        send_idle_stop = False
+                        with agent._command_lock:
+                            if agent._command_active.is_set():
+                                agent.interrupt()
+                            elif agent._command_dequeued.is_set():
+                                agent._cancel_dequeued = True
+                            else:
+                                send_idle_stop = True
                         try:
                             pending.get_nowait()
                         except Empty:
                             pass
+                        if send_idle_stop:
+                            agent.advance(np.zeros(18, dtype=np.float32), 0.1)
                         print("[VOICE] Stop request processed; active motion received or was sent a zero-action command.")
                         continue
                     command = extract_wake_command(phrase, wake_word)
