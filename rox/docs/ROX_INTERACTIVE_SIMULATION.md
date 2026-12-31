@@ -69,6 +69,21 @@ The target is currently a visual mesh with `graspable: false`, not a physical
 object. A live integration test is included and skips unless
 `ROX_GODOT_BIN` points to a Godot executable.
 
+### Simulator gripper milestone
+
+The training target is now a rigid body with a sphere collision shape and the
+training floor has a static collision body. Each of the three arms has visible
+two-finger gripper geometry. The bridge exposes `gripper.command`; Python
+callers can use `GodotReachEnv.gripper_command("close")` and
+`GodotReachEnv.gripper_command("open")`. A close is accepted only when the
+selected gripper tool is within 0.16 m of the registered training target.
+Successful close freezes and attaches the target to the tool; open detaches it
+and restores physics. This is a proximity-gated kinematic grasp fixture, not
+force/contact-accurate finger simulation, general object manipulation, or
+autonomous pickup planning. The live Godot test uses a deterministic target
+placement and must pass before this is treated as validated.
+
+
 ## Preflight before the first live test
 
 From `E:\\Documents\\IMPORTANT`, run this before opening ROX:
