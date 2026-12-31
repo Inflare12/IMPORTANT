@@ -300,7 +300,7 @@ func _rox_spatial_probe() -> Dictionary:
 func _rox_lidar_scan() -> Dictionary:
 	if lidar_sensor == null or not is_instance_valid(lidar_sensor):
 		return {"error": "ROX LiDAR sensor is not initialized."}
-	return lidar_sensor.scan()
+	return lidar_sensor.latest_scan()
 
 func _add_training_obstacle(obstacle_name: String, obstacle_position: Vector3, obstacle_size: Vector3) -> void:
 	var body := StaticBody3D.new()
