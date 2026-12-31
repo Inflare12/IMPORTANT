@@ -5,7 +5,7 @@ import pytest
 
 from rox.robotics.godot_env import GodotReachEnv
 from rox.robotics.sensors import LaserScan
-from rox.robotics.navigation import OccupancyGrid
+from rox.robotics.navigation import AStarNavigationController, NavigationCommand, OccupancyGrid
 
 
 def test_python_lidar_adapter_validates_physics_scan_contract():
@@ -138,3 +138,49 @@ def test_live_lidar_scan_is_refreshed_after_environment_reset():
         assert second.ranges_m != first.ranges_m
     finally:
         env.close()
+
+
+
+def test_navigation_mission_executor_stops_after_reaching_goal():
+    env = object.__new__(GodotReachEnv)
+    grid = OccupancyGrid(40, 40, resolution_m=0.1, origin_x_m=-2.0, origin_z_m=-2.0)
+    controller = AStarNavigationController(robot_radius_m=0.0)
+    env.plan_navigation_step = lambda *_: NavigationCommand(
+        0.0, 0.0, True, (0.0, 0.0), ((0.0, 0.0),)
+    )
+    env.read_scan = lambda: LaserScan.create(
+        [6.0], angle_min_rad=0.0, angle_increment_rad=1.0,
+        range_min_m=0.12, range_max_m=6.0, sequence=1,
+    )
+    sent = []
+    env.step = lambda action: (sent.append(action.copy()) or (None, 0.0, False, False, {}))
+
+    result = env.navigate_to((0.0, 0.0), grid=grid, controller=controller)
+    assert result["status"] == "reached_goal"
+    assert result["steps"] == 0
+    assert len(sent) == 1
+    assert not sent[0].any()
+
+
+def test_navigation_mission_executor_stops_after_repeated_collision_blocks():
+    env = object.__new__(GodotReachEnv)
+    grid = OccupancyGrid(40, 40, resolution_m=0.1, origin_x_m=-2.0, origin_z_m=-2.0)
+    controller = AStarNavigationController(robot_radius_m=0.0)
+    env.plan_navigation_step = lambda *_: NavigationCommand(
+        1.0, 0.0, False, (1.0, 0.0), ((0.0, 0.0), (1.0, 0.0))
+    )
+    sequence = iter((1, 2, 3))
+    env.read_scan = lambda: LaserScan.create(
+        [6.0], angle_min_rad=0.0, angle_increment_rad=1.0,
+        range_min_m=0.12, range_max_m=6.0, sequence=next(sequence),
+    )
+    sent = []
+    env.step = lambda action: (
+        sent.append(action.copy()) or (None, 0.0, False, False, {"base_collision_blocked": True})
+    )
+
+    result = env.navigate_to((1.0, 0.0), grid=grid, controller=controller, max_steps=10)
+    assert result["status"] == "blocked_by_collision"
+    assert result["steps"] == 3
+    assert len(sent) == 4
+    assert not sent[-1].any()
