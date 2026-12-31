@@ -21,7 +21,7 @@ if (-not (Test-Path $model)) {
 python .\rox\scripts\rox_interactive.py --godot 'E:\Desktop\Desktop\Godot.exe' --model '.rox\models\rox_reach_ppo.zip' --voice --tts --vosk-model $model
 ```
 
-The deterministic parser handles a small baseline set. When it cannot parse a request, ROX now asks the configured local Ollama model to interpret the natural-language request and return a constrained JSON plan of up to six primitive movements. The validator rejects unknown actions, malformed plans, and out-of-range durations before any control is sent. This improves paraphrase handling; it does not create grasping, object search, navigation, or delivery capabilities. Also use `stop`, `status`, `reach target`, or `what do you see`. Say `shut down ROX` to exit.
+ROX now asks the configured local Ollama model first to interpret each movement request and return a constrained JSON plan of up to six primitive actions. A small deterministic parser is retained only as an offline fallback if the LLM is unavailable or returns no valid plan. The validator rejects unknown actions, malformed plans, and out-of-range durations before any control is sent. This improves paraphrase handling; it does not create grasping, object search, navigation, or delivery capabilities. Also use `stop`, `status`, `reach target`, or `what do you see`. Say `shut down ROX` to exit.
 
 Voice recognition uses the Vosk English model and the default Windows microphone. TTS uses the default Windows speech output. Natural-language task interpretation and general questions use the configured local Ollama model. Ensure the selected model is installed and the Ollama service is reachable; otherwise ROX falls back to the baseline parser.
 
@@ -37,7 +37,7 @@ end-to-end microphone, speaker, or camera accuracy.
 
 ## Current limitations
 
-The PPO model is a reach-target policy, not a general task-solving brain. The voice layer transcribes speech. A deterministic baseline parser handles common commands, and a local Ollama LLM can interpret other phrasings into a constrained primitive-action plan. The executor verifies observed state changes. It does not yet provide object localization, collision-aware path planning, gripper actuation/contact, verified pickup, or delivery; those tasks must be reported as unsupported rather than claimed complete. YOLO perception requires a compatible trained weights file passed with `--vision-model`.
+The PPO model is a reach-target policy, not a general task-solving brain. The voice layer transcribes speech. A local Ollama LLM is the primary natural-language task interpreter and produces a constrained primitive-action plan; the deterministic parser is only an offline fallback. The executor verifies observed state changes. It does not yet provide object localization, collision-aware path planning, gripper actuation/contact, verified pickup, or delivery; those tasks must be reported as unsupported rather than claimed complete. YOLO perception requires a compatible trained weights file passed with `--vision-model`.
 
 ROX must not claim a task succeeded unless the simulator reports success.
 
