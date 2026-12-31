@@ -63,6 +63,7 @@ func _dispatch(method: String, params: Dictionary) -> Dictionary:
 		"scene.observe": return _hook(root, "_rox_scene_observation")
 		"gripper.command": return _call_hook(root, "_rox_gripper", [params])
 		"spatial_probe": return _hook(root, "_rox_spatial_probe")
+		"lidar.scan": return _hook(root, "_rox_lidar_scan")
 		"capture":
 			var frame := root.get_viewport().get_texture().get_image()
 			if frame == null or frame.is_empty():
