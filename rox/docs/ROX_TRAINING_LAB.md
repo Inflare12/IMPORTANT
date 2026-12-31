@@ -45,7 +45,7 @@ python -m pip install -e ".[speech,vision,rl]"
 Start the simulator with a local Vosk model, local YOLO `.pt` weights, and a local Ollama model already installed:
 
 ```powershell
-python scripts/rox_interactive.py --godot "C:\\Path\\To\\Godot_v4.8-stable_win64_console.exe" --voice --tts --vosk-model ".rox/models/vosk-model-small-en-us-0.15" --vision-model ".rox/models/rox_vision_best.pt" --ollama-model "qwen2.5:1.5b"
+python scripts/rox_interactive.py --godot "C:\Path\To\Godot_v4.8-stable_win64_console.exe" --voice --tts --vosk-model ".rox/models/vosk-model-small-en-us-0.15" --vision-model ".rox/models/rox_vision_best.pt" --ollama-model "qwen2.5:1.5b"
 ```
 
 Say `ROX` before each spoken command. Examples: `ROX, what objects can you see?`, `ROX, status`, `ROX, navigate to x=4 z=-3`, and `ROX, stop`. The camera detector runs only when a valid local YOLO weights file is supplied; no weights are silently downloaded. If the optional detector is omitted, the voice assistant must report that object detection is unavailable. The camera frame and YOLO detections are real inference inputs/outputs; simulator state and LiDAR remain separately labelled sensor sources.
