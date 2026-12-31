@@ -66,6 +66,24 @@ Adapters
 
 AI providers stay behind a provider/router boundary. LOXY is the reasoning brain; ROX owns the tools, permissions, project state, simulator integration and evidence.
 
+## Godot robotics simulation
+
+The separate `Training/` project contains the three-arm reach-task simulator. Its reset seed selects one of ten reproducible layouts: empty indoor, office, hospital corridor, classroom, warehouse, residential room, narrow corridor, obstacle-filled, dynamic-obstacle, and pickup/placement. The scene uses actual collision bodies; the dynamic profile moves a physics body during simulation.
+
+The simulator's 2D LiDAR uses Godot physics raycasts and publishes cached physics-frame scans through the Python bridge. Python can fuse those scans into an occupancy grid and compute a footprint-aware A* path plus bounded waypoint commands. The current map pose is simulator ground truth, not SLAM, and the path controller returns commands rather than bypassing the validated motor-command layer.
+
+Example commands from the `rox/` directory:
+
+```powershell
+python scripts/train_rox_reach.py --godot "C:\path\to\Godot_v4.6-stable_win64_console.exe" --envs 2 --steps 200000
+python scripts/evaluate_rox_policy.py --godot "C:\path\to\Godot_v4.6-stable_win64_console.exe" --model ".rox\models\rox_reach_ppo.zip" --episodes 30
+python scripts/rox_interactive.py --godot "C:\path\to\Godot_v4.6-stable_win64_console.exe" --model ".rox\models\rox_reach_ppo.zip" --voice --vosk-model ".rox\models\vosk-model-small-en-us-0.15"
+```
+
+Voice mode uses the configured wake word `rox` by default, applies VAD/confidence checks, and enables spoken replies. Use `--no-wake-word` only when direct microphone command acceptance is intended. Set `--voice-vad-threshold` and `--voice-confidence-threshold` to tune input gating for the microphone and room.
+
+See [docs/DEPENDENCY_LICENSES.md](docs/DEPENDENCY_LICENSES.md) before distributing model weights, datasets, voice assets, or a commercial build. The optional Ultralytics dependency is AGPL-3.0 and is not cleared for a proprietary commercial product without a suitable license.
+
 ## Development
 
 ```text
