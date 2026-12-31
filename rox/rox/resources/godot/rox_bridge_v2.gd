@@ -3,6 +3,7 @@ extends Node
 const PORT := 5127
 var server := TCPServer.new()
 var peers: Array[StreamPeerTCP] = []
+var peer_buffers: Dictionary = {}
 
 func _ready() -> void:
     var port := int(ProjectSettings.get_setting("rox/bridge_port", PORT))
@@ -16,12 +17,24 @@ func _process(_delta: float) -> void:
         peer.poll()
         if peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
             peers.erase(peer)
+            peer_buffers.erase(peer)
             continue
         if peer.get_available_bytes() <= 0:
             continue
-        for raw in peer.get_utf8_string(peer.get_available_bytes()).split("\n", false):
+        var buffered: String = str(peer_buffers.get(peer, "")) + peer.get_utf8_string(peer.get_available_bytes())
+        if buffered.length() > 1048576:
+            peer_buffers.erase(peer)
+            peer.disconnect_from_host()
+            continue
+        while true:
+            var newline: int = buffered.find("\n")
+            if newline < 0:
+                break
+            var raw: String = buffered.substr(0, newline)
+            buffered = buffered.substr(newline + 1)
             if not raw.strip_edges().is_empty():
                 _handle(peer, raw)
+        peer_buffers[peer] = buffered
 
 func _handle(peer: StreamPeerTCP, raw: String) -> void:
     var parsed = JSON.parse_string(raw)
@@ -36,7 +49,7 @@ func _handle(peer: StreamPeerTCP, raw: String) -> void:
     _reply(peer, id, not result.has("error"), result if not result.has("error") else {}, str(result.get("error", "")))
 
 func _reply(peer: StreamPeerTCP, id, ok: bool, payload: Dictionary, error: String) -> void:
-    peer.put_utf8_string(JSON.stringify({"version": 2, "id": id, "ok": ok, "payload": payload, "error": error}) + "\n")
+    peer.put_data((JSON.stringify({"version": 2, "id": id, "ok": ok, "payload": payload, "error": error}) + "\n").to_utf8_buffer())
 
 func _dispatch(method: String, params: Dictionary) -> Dictionary:
     var root := get_tree().current_scene

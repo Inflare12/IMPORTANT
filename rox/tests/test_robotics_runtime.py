@@ -4,7 +4,7 @@ import pytest
 
 from rox.robotics.calibration import CalibrationStore
 from rox.robotics.contracts import JointLimit, RobotCommand
-from rox.robotics.episodes import EpisodeRecorder, audit_episode
+from rox.robotics.episodes import EpisodeRecorder, EpisodeReplay, audit_episode
 from rox.robotics.safety import SafetyState, SafetySupervisor
 from rox.robotics.telemetry import TelemetryRegistry
 
@@ -75,6 +75,12 @@ def test_episode_record_and_audit(tmp_path: Path):
     audit = audit_episode(tmp_path / "dataset" / episode_id)
     assert audit["valid"]
     assert audit["frames"] == 1
+    frames = list(EpisodeReplay(tmp_path / "dataset" / episode_id))
+    assert frames[0]["action"] == {"joint": 0.2}
+    import json
+    metadata = json.loads((tmp_path / "dataset" / episode_id / "metadata.json").read_text())
+    assert metadata["outcome"] == "success"
+    assert metadata["frame_count"] == 1
 
 
 def test_controller_stop_failure_latches_estop():

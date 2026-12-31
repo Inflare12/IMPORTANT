@@ -14,11 +14,20 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = [
-  "pytest>=8,<9"
+dev = ["pytest>=8,<9"]
+server = ["stripe>=11,<12"]
+training = [
+  "gymnasium>=1.0,<2",
+  "numpy>=1.26,<3",
 ]
-server = [
-  "stripe>=11,<12",
+rl = ["stable-baselines3>=2.5,<3"]
+speech = [
+  "vosk>=0.3.45,<1",
+  "pyttsx3>=2.90,<3",
+  "sounddevice>=0.5,<1",
+]
+vision = [
+  "ultralytics>=8.3,<9",
 ]
 
 [project.scripts]

@@ -25,7 +25,8 @@ class RobotController:
         except Exception:
             self.safety.emergency_stop("Stop command failed; E-stop remains latched.")
             raise
-        self.safety.disarm("Stopped by controller.")
+        if self.safety.state.value != "estop":
+            self.safety.disarm("Stopped by controller.")
 
     def emergency_stop(self, reason: str = "Emergency stop requested.") -> None:
         self.safety.emergency_stop(reason)

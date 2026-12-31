@@ -1,0 +1,324 @@
+from __future__ import annotations
+
+import base64
+import json
+import os
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+import gymnasium as gym
+import numpy as np
+from gymnasium import spaces
+
+from rox.robotics.contracts import JointLimit, RobotCommand
+from rox.robotics.controller import RobotController
+from rox.robotics.runtime import RobotRuntime
+from rox.robotics.safety import SafetySupervisor
+
+
+class _GodotCommandSink:
+    JOINT_NAMES = (
+        "turret_yaw",
+        "left_base_yaw", "left_shoulder_pitch", "left_elbow_pitch", "left_wrist_pitch", "left_wrist_roll",
+        "right_base_yaw", "right_shoulder_pitch", "right_elbow_pitch", "right_wrist_pitch", "right_wrist_roll",
+        "floor_base_yaw", "floor_shoulder_pitch", "floor_elbow_pitch", "floor_wrist_pitch",
+    )
+
+    def __init__(self, request) -> None:
+        self._request = request
+
+    def send(self, command: RobotCommand) -> dict[str, Any]:
+        values = [
+            command.base.get("forward", 0.0),
+            command.base.get("lateral", 0.0),
+            command.base.get("yaw", 0.0),
+        ]
+        values.extend(command.joints.get(name, 0.0) for name in self.JOINT_NAMES)
+        return self._request("robot.command", {"params": {"actions": values}})
+
+    def stop(self) -> None:
+        self._request("robot.command", {"params": {"actions": [0.0] * 18}})
+
+
+class GodotReachEnv(gym.Env):
+    """Gymnasium environment backed by an isolated Godot ROX reach-task process."""
+
+    metadata = {"render_modes": ["human"], "render_fps": 20}
+
+    def __init__(
+        self,
+        project_path: Path,
+        *,
+        godot_binary: str = "godot",
+        port: int = 5127,
+        startup_timeout_s: float = 20.0,
+        render_mode: str | None = None,
+        dataset_root: Path | None = None,
+    ) -> None:
+        super().__init__()
+        self.source_project = Path(project_path).expanduser().resolve()
+        if not (self.source_project / "project.godot").is_file():
+            raise FileNotFoundError(f"Godot training project not found: {self.source_project}")
+        self.godot_binary = godot_binary
+        self.port = int(port)
+        if not 1024 <= self.port <= 65535:
+            raise ValueError("Bridge port must be between 1024 and 65535.")
+        self.startup_timeout_s = startup_timeout_s
+        self.render_mode = render_mode
+        self.dataset_root = Path(dataset_root).expanduser().resolve() if dataset_root is not None else None
+        self._recorder = None
+        self._last_observation: np.ndarray | None = None
+        self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(18,), dtype=np.float32)
+        self.observation_space = spaces.Box(low=-1.0, high=1.0, shape=(30,), dtype=np.float32)
+        self._workspace: tempfile.TemporaryDirectory[str] | None = None
+        self._process: subprocess.Popen[str] | None = None
+        self._log_path: Path | None = None
+        self._log_stream = None
+        self._request_id = 0
+        self._connection: socket.socket | None = None
+        self._reader = None
+        self._start_process()
+        limits = {name: JointLimit(-1.0, 1.0) for name in _GodotCommandSink.JOINT_NAMES}
+        safety = SafetySupervisor(limits, max_base_component=1.0, max_yaw_component=1.0)
+        self.controller = RobotController(_GodotCommandSink(self._request), safety)
+        self.runtime = RobotRuntime(self.controller)
+        self.runtime.arm(operator_confirmed=True)
+        self._lease = self.runtime.acquire_control("ppo-training", ttl_s=2.0)
+
+    def _start_process(self) -> None:
+        self._workspace = tempfile.TemporaryDirectory(prefix=f"rox-godot-{self.port}-")
+        project = Path(self._workspace.name) / "project"
+        shutil.copytree(
+            self.source_project,
+            project,
+            ignore=shutil.ignore_patterns(".godot", "*.tmp", "*.log"),
+        )
+        command = [self.godot_binary, "--path", str(project)]
+        if self.render_mode is None:
+            command.extend(["--headless", "--disable-render-loop"])
+        command.extend(["--", f"--port={self.port}"])
+        self._log_path = Path(self._workspace.name) / "godot.log"
+        self._log_stream = self._log_path.open("w", encoding="utf-8")
+        self._process = subprocess.Popen(
+            command,
+            cwd=project,
+            stdout=self._log_stream,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        deadline = time.monotonic() + self.startup_timeout_s
+        last_error: OSError | None = None
+        while time.monotonic() < deadline:
+            if self._process.poll() is not None:
+                raise RuntimeError(f"Godot training process exited with code {self._process.returncode}.")
+            try:
+                self._request("state")
+                return
+            except OSError as exc:
+                last_error = exc
+                time.sleep(0.1)
+        log_text = ""
+        if self._log_path is not None and self._log_path.is_file():
+            log_text = self._log_path.read_text(encoding="utf-8", errors="replace")[-6000:]
+        self.close()
+        raise TimeoutError(f"Godot training bridge did not become ready: {last_error}. Godot output:\n{log_text}")
+
+    def _request(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        self._request_id += 1
+        request = {
+            "version": 2,
+            "id": self._request_id,
+            "method": method,
+            "params": params or {},
+        }
+        # Keep one TCP connection per worker. Opening a fresh socket for every
+        # simulation step can exhaust Windows ephemeral ports (WinError 10048)
+        # because rapid close/reconnect cycles leave many ports in TIME_WAIT.
+        try:
+            if self._connection is None:
+                self._connection = socket.create_connection(
+                    ("127.0.0.1", self.port), timeout=3.0
+                )
+                self._connection.settimeout(3.0)
+                self._reader = self._connection.makefile("rb")
+            self._connection.sendall(
+                (json.dumps(request, allow_nan=False) + "\n").encode("utf-8")
+            )
+            raw = self._reader.readline(1024 * 1024)
+        except (OSError, TimeoutError):
+            self._drop_connection()
+            raise
+        if not raw:
+            self._drop_connection()
+            raise ConnectionError("Godot training bridge closed without a response.")
+        try:
+            response = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            self._drop_connection()
+            raise ConnectionError("Godot training bridge returned invalid JSON.") from exc
+        if response.get("version") != 2 or response.get("id") != self._request_id:
+            self._drop_connection()
+            raise ConnectionError("Godot training bridge protocol mismatch.")
+        if not response.get("ok"):
+            raise RuntimeError(response.get("error") or "Godot training request failed.")
+        payload = response.get("payload", {})
+        if not isinstance(payload, dict):
+            self._drop_connection()
+            raise ConnectionError("Godot training bridge returned an invalid payload.")
+        return payload
+
+    def _drop_connection(self) -> None:
+        reader, self._reader = self._reader, None
+        connection, self._connection = self._connection, None
+        if reader is not None:
+            try:
+                reader.close()
+            except OSError:
+                pass
+        if connection is not None:
+            try:
+                connection.close()
+            except OSError:
+                pass
+
+    def capture_frame(self) -> bytes:
+        """Return the current Godot viewport as PNG bytes."""
+        payload = self._request("capture")
+        encoded = payload.get("png_base64")
+        if not isinstance(encoded, str) or not encoded:
+            raise RuntimeError("Godot bridge returned no viewport image.")
+        try:
+            return base64.b64decode(encoded, validate=True)
+        except ValueError as exc:
+            raise RuntimeError("Godot bridge returned invalid image data.") from exc
+
+    def gripper_command(self, operation: str, arm: int | None = None) -> dict[str, Any]:
+        """Open or close one simulator gripper; Godot verifies close proximity."""
+        normalized = operation.strip().lower()
+        if normalized not in {"open", "close"}:
+            raise ValueError("Gripper operation must be 'open' or 'close'.")
+        params: dict[str, Any] = {"operation": normalized}
+        if arm is not None:
+            if isinstance(arm, bool) or not isinstance(arm, int) or arm not in range(3):
+                raise ValueError("Arm must be 0, 1, or 2.")
+            params["arm"] = arm
+        payload = self._request("gripper.command", params)
+        if payload.get("success") is not True or payload.get("verified") is not True:
+            raise RuntimeError("Godot did not verify the gripper operation.")
+        return payload
+
+    def capture_spatial_probe(self) -> dict[str, Any]:
+        """Return simulation-only ground-truth depth for the known training target."""
+        payload = self._request("spatial_probe")
+        if not isinstance(payload, dict) or not isinstance(payload.get("available"), bool):
+            raise RuntimeError("Godot bridge returned an invalid spatial probe.")
+        if payload["available"]:
+            required = ("pixel_center", "depth_m", "camera_position_m", "intrinsics", "image_size")
+            if any(key not in payload for key in required):
+                raise RuntimeError("Godot spatial probe is missing calibrated measurements.")
+        return payload
+
+    @staticmethod
+    def _observation(payload: dict[str, Any]) -> np.ndarray:
+        values = payload.get("observation")
+        if not isinstance(values, list) or len(values) != 30:
+            raise ValueError("Godot returned an invalid reach-task observation.")
+        observation = np.asarray(values, dtype=np.float32)
+        if not np.all(np.isfinite(observation)):
+            raise ValueError("Godot returned non-finite observations.")
+        return np.clip(observation, -1.0, 1.0)
+
+    def reset(self, *, seed: int | None = None, options: dict[str, Any] | None = None):
+        super().reset(seed=seed)
+        if self._recorder is not None and self._recorder.episode_id is not None:
+            self._recorder.finish(outcome="aborted")
+        reset_options = dict(options or {})
+        if seed is not None:
+            reset_options["seed"] = int(seed)
+        payload = self._request("reset", reset_options)
+        observation = self._observation(payload)
+        self._last_observation = observation.copy()
+        if self.dataset_root is not None:
+            from rox.robotics.episodes import EpisodeRecorder
+            if self._recorder is None:
+                self._recorder = EpisodeRecorder(self.dataset_root)
+            self._recorder.start(
+                task="reach randomized target",
+                robot_id="rox-godot-training",
+                scene="Training/rox_training.tscn",
+                features={"observation": 30, "action": 18, "action_type": "continuous", "arms": 3, "base_axes": 3, "turret_yaw": 1},
+            )
+        return observation, {"distance_m": float(payload.get("distance", 0.0))}
+
+    def step(self, action: np.ndarray):
+        values = np.asarray(action, dtype=np.float32)
+        if values.shape != (18,) or not np.all(np.isfinite(values)):
+            raise ValueError("ROX action must contain 18 finite values.")
+        values = np.clip(values, -1.0, 1.0)
+        previous_observation = self._last_observation.copy() if self._last_observation is not None else None
+        # Worker startup and PPO setup can outlast the short safety lease.
+        # Reacquire only after expiry; never dispatch with a stale token.
+        try:
+            self._lease = self.runtime.refresh_control(self._lease.token, ttl_s=2.0)
+        except PermissionError:
+            self._lease = self.runtime.acquire_control("ppo-training", ttl_s=2.0)
+        joint_values = dict(zip(_GodotCommandSink.JOINT_NAMES, values[3:].tolist(), strict=True))
+        command = RobotCommand(
+            joints=joint_values,
+            base={"forward": float(values[0]), "lateral": float(values[1]), "yaw": float(values[2])},
+            deadman=True,
+            source="policy",
+        )
+        self.runtime.command(self._lease.token, command)
+        payload = self._request("step")
+        observation = self._observation(payload)
+        reward = float(payload.get("reward", 0.0))
+        terminated = bool(payload.get("terminated", False))
+        truncated = bool(payload.get("truncated", False))
+        info = {
+            "distance_m": float(payload.get("distance", 0.0)),
+            "steps": int(payload.get("steps", 0)),
+            "episode_reward": float(payload.get("episode_reward", 0.0)),
+        }
+        if self._recorder is not None and self._recorder.episode_id is not None:
+            self._recorder.record(
+                observation={"vector": previous_observation.tolist() if previous_observation is not None else []},
+                action={"joint_velocity": values.tolist()},
+                success=terminated,
+            )
+            if terminated or truncated:
+                self._recorder.finish(outcome="success" if terminated else "unknown")
+        self._last_observation = observation.copy()
+        return observation, reward, terminated, truncated, info
+
+    def render(self):
+        return None
+
+    def close(self) -> None:
+        self._drop_connection()
+        if self._recorder is not None and self._recorder.episode_id is not None:
+            self._recorder.finish(outcome="aborted")
+        if hasattr(self, "runtime"):
+            try:
+                self.runtime.release_control(self._lease.token)
+            except (OSError, RuntimeError):
+                pass
+        process, self._process = self._process, None
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+        if self._log_stream is not None:
+            self._log_stream.close()
+            self._log_stream = None
+        if self._workspace is not None:
+            self._workspace.cleanup()
+            self._workspace = None
