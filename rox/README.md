@@ -82,6 +82,8 @@ python scripts/rox_interactive.py --godot "C:\path\to\Godot_v4.6-stable_win64_co
 
 Voice mode uses the configured wake word `rox` by default, applies VAD/confidence checks, and enables spoken replies. Use `--no-wake-word` only when direct microphone command acceptance is intended. Set `--voice-vad-threshold` and `--voice-confidence-threshold` to tune input gating for the microphone and room.
 
+Text and voice commands can request a simulator route with explicit coordinates, for example `ROX, navigate to x=1.0 z=-2.0`. ROX replans from fresh LiDAR scans and stops if no safe path is known, the sensor becomes stale, repeated collision checks block motion, or the bounded step limit is reached. Named destinations and real-world localization are not implemented.
+
 See [docs/DEPENDENCY_LICENSES.md](docs/DEPENDENCY_LICENSES.md) before distributing model weights, datasets, voice assets, or a commercial build. The optional Ultralytics dependency is AGPL-3.0 and is not cleared for a proprietary commercial product without a suitable license.
 
 ## Development
