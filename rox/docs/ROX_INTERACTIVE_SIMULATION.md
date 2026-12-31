@@ -21,9 +21,9 @@ if (-not (Test-Path $model)) {
 python .\rox\scripts\rox_interactive.py --godot 'E:\Desktop\Desktop\Godot.exe' --model '.rox\models\rox_reach_ppo.zip' --voice --tts --vosk-model $model
 ```
 
-Speak commands such as `move forward`, `go straight`, `move ahead`, `reverse`, `turn left`, `go right`, `raise left arm`, `lift the left arm`, `move the right arm up`, `extend right arm`, or `rotate turret left`. Polite prefixes such as `please` and `hey ROX` are accepted for supported commands. Combine up to six actions with `and then` (for example: `raise left arm for 1 second and then move forward for 2 seconds`). Durations are bounded to 0.1–3 seconds per action. Unsupported intents such as navigation to named rooms, object pickup, and delivery remain rejected. Also use `stop`, `status`, `reach target`, or `what do you see`. Say `shut down ROX` to exit.
+The deterministic parser handles a small baseline set. When it cannot parse a request, ROX now asks the configured local Ollama model to interpret the natural-language request and return a constrained JSON plan of up to six primitive movements. The validator rejects unknown actions, malformed plans, and out-of-range durations before any control is sent. This improves paraphrase handling; it does not create grasping, object search, navigation, or delivery capabilities. Also use `stop`, `status`, `reach target`, or `what do you see`. Say `shut down ROX` to exit.
 
-Voice recognition uses the Vosk English model and the default Windows microphone. TTS uses the default Windows speech output. General questions are answered by the configured local Ollama model.
+Voice recognition uses the Vosk English model and the default Windows microphone. TTS uses the default Windows speech output. Natural-language task interpretation and general questions use the configured local Ollama model. Ensure the selected model is installed and the Ollama service is reachable; otherwise ROX falls back to the baseline parser.
 
 ## Startup validation
 
@@ -37,7 +37,7 @@ end-to-end microphone, speaker, or camera accuracy.
 
 ## Current limitations
 
-The PPO model is a reach-target policy, not a general task-solving brain. The voice layer transcribes commands and routes supported intents. The current command planner executes bounded base, turret, and arm-joint motion sequences. It does not yet provide object localization, collision-aware path planning, gripper actuation/contact, verified pickup, or delivery; those tasks must be reported as unsupported rather than claimed complete. YOLO perception requires a compatible trained weights file passed with `--vision-model`.
+The PPO model is a reach-target policy, not a general task-solving brain. The voice layer transcribes speech. A deterministic baseline parser handles common commands, and a local Ollama LLM can interpret other phrasings into a constrained primitive-action plan. The executor verifies observed state changes. It does not yet provide object localization, collision-aware path planning, gripper actuation/contact, verified pickup, or delivery; those tasks must be reported as unsupported rather than claimed complete. YOLO perception requires a compatible trained weights file passed with `--vision-model`.
 
 ROX must not claim a task succeeded unless the simulator reports success.
 
