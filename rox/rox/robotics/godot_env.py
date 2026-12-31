@@ -253,6 +253,10 @@ class GodotReachEnv(gym.Env):
             "scan": scan,
         }
 
+    def read_scan(self) -> LaserScan:
+        """Implement the transport-neutral LidarSource contract."""
+        return self.lidar_scan()
+
     def lidar_scan(self) -> LaserScan:
         """Capture a real physics-raycast scan from the running Godot simulation."""
         payload = self._request("lidar.scan")
