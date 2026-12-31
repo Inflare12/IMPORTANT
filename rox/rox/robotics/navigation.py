@@ -452,3 +452,33 @@ class ScanMatcherLocalizer:
         self.grid.update_scan(scan, best_pose)
         self._pose = best_pose
         return LocalizationResult(best_pose, best_score, True, self.grid.revision)
+
+
+@dataclass(frozen=True)
+class LocalizedNavigationStep:
+    localization: LocalizationResult
+    command: NavigationCommand | None
+
+
+class ScanMatchingNavigationController:
+    """Fuse LiDAR localization and A* planning; never plan from a rejected scan."""
+
+    def __init__(
+        self,
+        localizer: ScanMatcherLocalizer,
+        planner: AStarNavigationController | None = None,
+    ) -> None:
+        self.localizer = localizer
+        self.planner = planner or AStarNavigationController()
+
+    def update(
+        self,
+        scan: LaserScan,
+        odometry_pose: Pose2D,
+        goal_world: tuple[float, float],
+    ) -> LocalizedNavigationStep | None:
+        localization = self.localizer.update(scan, odometry_pose)
+        if localization is None:
+            return None
+        command = self.planner.update(self.localizer.grid, localization.pose, goal_world)
+        return LocalizedNavigationStep(localization, command)
