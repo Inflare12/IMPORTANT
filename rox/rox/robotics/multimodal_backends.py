@@ -18,14 +18,22 @@ class UltralyticsVisionBackend:
     def __init__(self, model_path: str | Path, *, confidence: float = 0.35) -> None:
         if not 0.0 <= confidence <= 1.0:
             raise ValueError("confidence must be between 0 and 1")
+        weights_path = Path(model_path).expanduser()
+        if not weights_path.is_file():
+            raise FileNotFoundError(
+                f"YOLO weights must be an existing local file; automatic downloads are disabled: {weights_path}"
+            )
         try:
             from ultralytics import YOLO
         except ImportError as exc:
             raise RuntimeError("Install the optional 'ultralytics' package to use YOLO vision.") from exc
-        self.model = YOLO(str(model_path))
+        self.model = YOLO(str(weights_path.resolve()))
         self.confidence = confidence
 
     def detect(self, frame: Any) -> PerceptionFrame:
+        shape = getattr(frame, "shape", None)
+        if shape is None or len(shape) not in (2, 3) or shape[0] <= 0 or shape[1] <= 0:
+            raise ValueError("Vision input must be a non-empty image array.")
         results = self.model.predict(frame, conf=self.confidence, verbose=False)
         if not results:
             height, width = frame.shape[:2]
@@ -50,8 +58,8 @@ class UltralyticsVisionBackend:
 
 class VoskSpeechRecognitionBackend:
     def __init__(self, model_path: str | Path, *, sample_rate: int = 16000) -> None:
-        if sample_rate <= 0:
-            raise ValueError("sample_rate must be positive")
+        if isinstance(sample_rate, bool) or not isinstance(sample_rate, int) or sample_rate <= 0:
+            raise ValueError("sample_rate must be a positive integer.")
         try:
             from vosk import Model
         except ImportError as exc:
@@ -74,13 +82,17 @@ class VoskSpeechRecognitionBackend:
 
 class Pyttsx3SpeechOutputBackend:
     def __init__(self, *, rate: int = 175, volume: float = 1.0) -> None:
+        if isinstance(rate, bool) or not isinstance(rate, int) or rate <= 0:
+            raise ValueError("TTS rate must be a positive integer.")
+        if isinstance(volume, bool) or not isinstance(volume, (int, float)) or not 0.0 <= volume <= 1.0:
+            raise ValueError("TTS volume must be between 0 and 1.")
         try:
             import pyttsx3
         except ImportError as exc:
             raise RuntimeError("Install the optional 'pyttsx3' package to use local TTS.") from exc
         self.engine = pyttsx3.init()
         self.engine.setProperty("rate", rate)
-        self.engine.setProperty("volume", max(0.0, min(1.0, volume)))
+        self.engine.setProperty("volume", float(volume))
         self._lock = Lock()
 
     def speak(self, text: str) -> None:
