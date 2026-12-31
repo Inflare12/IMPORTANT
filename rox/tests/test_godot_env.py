@@ -147,3 +147,31 @@ def test_spatial_probe_validation_without_launching_godot():
     env._request = lambda method, params=None: {"available": True}
     with pytest.raises(RuntimeError):
         env.capture_spatial_probe()
+
+
+def test_godot_training_environment_profiles_are_seeded_and_diverse():
+    binary = os.environ.get("ROX_GODOT_BIN")
+    if not binary:
+        pytest.skip("Godot executable is not configured.")
+    project = Path(__file__).resolve().parents[1] / "Training"
+    env = GodotReachEnv(project, godot_binary=binary, port=5142)
+    try:
+        profiles = []
+        observations = {}
+        infos = {}
+        for seed in range(10):
+            observation, info = env.reset(seed=seed)
+            profiles.append(info["environment_profile"])
+            observations[seed] = observation.copy()
+            infos[seed] = info
+        assert len(set(profiles)) == 10
+        assert profiles[0] == "empty_indoor"
+        assert profiles[8] == "dynamic_obstacles"
+        assert infos[0]["obstacle_count"] == 0
+        assert infos[8]["obstacle_count"] > 0
+
+        repeated, repeated_info = env.reset(seed=3)
+        assert repeated_info["environment_profile"] == infos[3]["environment_profile"]
+        assert np.allclose(repeated, observations[3])
+    finally:
+        env.close()
