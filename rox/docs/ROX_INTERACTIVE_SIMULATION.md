@@ -46,3 +46,16 @@ The current YOLO adapter supplies 2D boxes only. It does not produce depth, and 
 The Godot training scene now exposes a `spatial_probe` bridge request for its known randomized training target. It returns the target's projected pixel center, camera-axis depth, camera intrinsics, and camera-relative 3D position from simulator ground truth. The Python environment exposes this as `capture_spatial_probe()`; the integration test checks that calibrated pixel-plus-depth projection agrees with the simulator's camera-relative point.
 
 This probe is intentionally limited to the training target and is labelled `godot_training_ground_truth`. It is not an RGB/YOLO depth estimate, does not identify arbitrary scene objects, and does not authorize robot movement. A real depth sensor or validated rendered-depth pipeline remains a separate requirement.
+
+
+## Preflight before the first live test
+
+From `E:\\Documents\\IMPORTANT`, run this before opening ROX:
+
+```powershell
+python .\\rox\\scripts\\rox_preflight.py --godot 'E:\\Desktop\\Desktop\\Godot.exe' --model '.rox\\models\\rox_reach_ppo.zip' --vosk-model '.rox\\models\\vosk-model-small-en-us-0.15' --require-voice
+```
+
+Add `--vision-model 'PATH_TO_YOLO_WEIGHTS.pt' --require-vision` only when you have a compatible detector weights file. Add `--require-ollama` when you want general local-model answers to be mandatory. The preflight checks files, Python packages, audio-device availability, and the local Ollama model endpoint. It does not prove that speech is understood correctly, audio is audible, detections are accurate, or movement works; those are checked in the live Godot test.
+
+If voice dependencies are missing, install them with `python -m pip install -e ".[speech]"`. For vision, install `python -m pip install -e ".[vision]"`. A YOLO weights file is still required for object detection; the package alone is not a trained detector.
