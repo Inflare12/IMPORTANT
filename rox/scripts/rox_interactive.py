@@ -231,19 +231,46 @@ def voice_loop(agent: ROXInteractive, model_path: Path) -> None:
         raise RuntimeError("Voice mode requires the speech extra.") from exc
     sample_rate = 16000
     recognizer = KaldiRecognizer(Model(str(model_path)), sample_rate)
+    from queue import Full, Queue
+    from threading import Thread
+
     agent.say("Voice control is ready. Speak naturally. Say shut down ROX to exit.")
-    with sd.RawInputStream(samplerate=sample_rate, blocksize=8000, dtype="int16", channels=1) as microphone:
+    pending: Queue[str | None] = Queue(maxsize=1)
+
+    def command_worker() -> None:
         while True:
-            data, overflowed = microphone.read(4000)
-            if overflowed:
-                print("[Audio warning] Microphone buffer overflow.")
-            if recognizer.AcceptWaveform(bytes(data)):
-                phrase = str(json.loads(recognizer.Result()).get("text", "")).strip()
-                if phrase:
-                    print("You: " + phrase)
-                    if phrase in {"shut down rox", "close rox", "exit rox", "quit"}:
-                        break
-                    agent.execute(phrase)
+            phrase = pending.get()
+            if phrase is None:
+                return
+            try:
+                agent.execute(phrase)
+            except Exception as exc:
+                agent.say(f"Command failed safely: {exc}")
+
+    worker = Thread(target=command_worker, name="rox-command-worker", daemon=True)
+    worker.start()
+    try:
+        with sd.RawInputStream(samplerate=sample_rate, blocksize=4000, dtype="int16", channels=1) as microphone:
+            while True:
+                data, overflowed = microphone.read(4000)
+                if overflowed:
+                    print("[Audio warning] Microphone buffer overflow; audio is being drained while ROX works.")
+                if recognizer.AcceptWaveform(bytes(data)):
+                    phrase = str(json.loads(recognizer.Result()).get("text", "")).strip()
+                    if phrase:
+                        print("You: " + phrase)
+                        if phrase in {"shut down rox", "close rox", "exit rox", "quit"}:
+                            break
+                        try:
+                            pending.put_nowait(phrase)
+                        except Full:
+                            print("[ROX busy] Current task and one queued command are already being processed.")
+    finally:
+        try:
+            pending.put_nowait(None)
+        except Full:
+            pass
+        worker.join(timeout=2.0)
 
 
 
