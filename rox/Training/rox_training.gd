@@ -5,7 +5,8 @@ const ACTION_RATE := 1.8
 const SUCCESS_DISTANCE := 0.13
 const ACTION_COUNT := 18
 
-var target: MeshInstance3D
+var target: RigidBody3D
+var held_by_arm := -1
 var training_camera: Camera3D
 var action := PackedFloat32Array()
 var active_arm := 0
@@ -31,6 +32,14 @@ func _build_training_world() -> void:
 	training_camera.look_at(Vector3(0.0, 1.0, 0.0))
 	training_camera.current = true
 
+	var floor_body := StaticBody3D.new()
+	floor_body.name = "TrainingFloor"
+	var floor_shape := CollisionShape3D.new()
+	var floor_box := BoxShape3D.new()
+	floor_box.size = Vector3(8.0, 0.1, 8.0)
+	floor_shape.shape = floor_box
+	floor_shape.position.y = -0.08
+	floor_body.add_child(floor_shape)
 	var floor := MeshInstance3D.new()
 	var floor_mesh := BoxMesh.new()
 	floor_mesh.size = Vector3(8.0, 0.1, 8.0)
@@ -39,20 +48,37 @@ func _build_training_world() -> void:
 	var floor_material := StandardMaterial3D.new()
 	floor_material.albedo_color = Color(0.18, 0.2, 0.24)
 	floor.material_override = floor_material
-	add_child(floor)
+	floor_body.add_child(floor)
+	add_child(floor_body)
 
-	target = MeshInstance3D.new()
+	target = RigidBody3D.new()
 	target.name = "TrainingTarget"
+	target.mass = 0.12
+	target.linear_damp = 0.15
+	target.angular_damp = 0.2
+	var target_shape := CollisionShape3D.new()
+	var target_sphere := SphereShape3D.new()
+	target_sphere.radius = 0.09
+	target_shape.shape = target_sphere
+	target.add_child(target_shape)
+	var target_mesh_node := MeshInstance3D.new()
 	var target_mesh := SphereMesh.new()
 	target_mesh.radius = 0.09
 	target_mesh.height = 0.18
-	target.mesh = target_mesh
+	target_mesh_node.mesh = target_mesh
 	var target_material := StandardMaterial3D.new()
 	target_material.albedo_color = Color(0.2, 0.95, 0.32)
-	target.material_override = target_material
+	target_mesh_node.material_override = target_material
+	target.add_child(target_mesh_node)
 	add_child(target)
 
 func _rox_reset(options: Dictionary = {}) -> Dictionary:
+	if held_by_arm >= 0:
+		target.reparent(self, true)
+		target.freeze = false
+		held_by_arm = -1
+	for arm_index in range(ARM_COUNT):
+		set_gripper_open(arm_index, true)
 	if options.has("seed"):
 		seed(int(options["seed"]))
 	for index in range(JOINT_COUNT):
@@ -72,6 +98,10 @@ func _rox_reset(options: Dictionary = {}) -> Dictionary:
 	terminated = false
 	_apply_joint_angles()
 	var origin := tool_nodes[active_arm].global_position
+	target.freeze = false
+	target.sleeping = false
+	target.linear_velocity = Vector3.ZERO
+	target.angular_velocity = Vector3.ZERO
 	target.global_position = origin + Vector3(randf_range(-0.28, 0.28), randf_range(-0.22, 0.22), randf_range(-0.28, 0.28))
 	last_distance = _active_distance()
 	return {"observation": _observation(), "distance": last_distance, "active_arm": active_arm}
@@ -88,6 +118,35 @@ func _rox_command(params: Dictionary) -> Dictionary:
 			return {"error": "Joint actions must be finite."}
 		action[index] = clampf(value, -1.0, 1.0)
 	return {"accepted": true}
+
+func _rox_gripper(params: Dictionary) -> Dictionary:
+	var arm_index := int(params.get("arm", active_arm))
+	var operation := str(params.get("operation", "")).to_lower()
+	if arm_index < 0 or arm_index >= ARM_COUNT:
+		return {"error": "Arm index must be 0, 1, or 2."}
+	if operation == "close":
+		if held_by_arm >= 0:
+			return {"error": "The training object is already held."}
+		var distance := tool_nodes[arm_index].global_position.distance_to(target.global_position)
+		if distance > 0.16:
+			return {"error": "Grasp refused: object is %.3f m from the gripper; maximum is 0.160 m." % distance}
+		set_gripper_open(arm_index, false)
+		target.freeze = true
+		target.reparent(tool_nodes[arm_index], true)
+		held_by_arm = arm_index
+		return {"success": true, "operation": "close", "arm": arm_index, "object_id": "training_target", "distance_m": distance, "verified": true}
+	if operation == "open":
+		set_gripper_open(arm_index, true)
+		if held_by_arm == arm_index:
+			target.reparent(self, true)
+			target.freeze = false
+			target.sleeping = false
+			target.linear_velocity = Vector3.ZERO
+			target.angular_velocity = Vector3.ZERO
+			held_by_arm = -1
+			return {"success": true, "operation": "open", "arm": arm_index, "released": true, "verified": true}
+		return {"success": true, "operation": "open", "arm": arm_index, "released": false, "verified": true}
+	return {"error": "Gripper operation must be 'open' or 'close'."}
 
 func _rox_step() -> Dictionary:
 	if terminated:
@@ -159,10 +218,11 @@ func _rox_scene_observation() -> Dictionary:
 	var objects: Array = [{
 		"id": "training_target",
 		"label": "training_target",
-		"kind": "mesh",
+		"kind": "rigid_body",
 		"position_world_m": [target.global_position.x, target.global_position.y, target.global_position.z],
 		"visible_in_tree": target.is_visible_in_tree(),
-		"graspable": false
+		"graspable": true,
+		"held_by_arm": held_by_arm
 	}]
 	return {
 		"available": true,
@@ -178,7 +238,7 @@ func _rox_scene_observation() -> Dictionary:
 			]
 		},
 		"objects": objects,
-		"limitations": ["Only the randomized training target is registered.", "Target is a visual mesh, not a physics body.", "This endpoint is simulator ground truth, not RGB perception."]
+		"limitations": ["Only the randomized training target is registered.", "Grasp uses a proximity threshold and kinematic attachment; it is not a force/contact-accurate grasp simulation.", "This endpoint is simulator ground truth, not RGB perception."]
 	}
 
 func _rox_spatial_probe() -> Dictionary:
