@@ -437,7 +437,7 @@ def main() -> None:
             import vosk  # noqa: F401
         except ImportError as exc:
             parser.error(f"Microphone recognition requires the speech extra: {exc}")
-    if args.tts:
+    if args.tts or args.voice:
         from rox.robotics.multimodal_backends import Pyttsx3SpeechOutputBackend
         try:
             speaker = Pyttsx3SpeechOutputBackend()
@@ -468,7 +468,7 @@ def main() -> None:
         print("[READY] PPO reach policy loaded")
     print("[READY] Godot executable and training project validated")
     print("[READY] Vosk speech recognition configured" if args.voice else "[OFF] Microphone control (use --voice)")
-    print("[READY] TTS speech output configured" if speaker is not None else "[OFF] Spoken replies (use --tts)")
+    print("[READY] TTS speech output configured" if speaker is not None else "[OFF] Spoken replies (use --tts or --voice)")
     print("[READY] YOLO camera detector configured" if vision is not None else "[OFF] Object detection (requires --vision-model and compatible weights)")
     env = GodotReachEnv(
         Path(__file__).resolve().parents[1] / "Training",
