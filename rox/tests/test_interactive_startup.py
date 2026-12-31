@@ -1,7 +1,14 @@
+import importlib.util
 from argparse import Namespace
 from pathlib import Path
 
-from rox.scripts.rox_interactive import validate_startup_args
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "rox_interactive.py"
+SPEC = importlib.util.spec_from_file_location("rox_interactive", SCRIPT)
+MODULE = importlib.util.module_from_spec(SPEC)
+assert SPEC is not None and SPEC.loader is not None
+SPEC.loader.exec_module(MODULE)
+validate_startup_args = MODULE.validate_startup_args
 
 
 def make_args(tmp_path: Path, **overrides):
