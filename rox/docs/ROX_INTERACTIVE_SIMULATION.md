@@ -58,6 +58,17 @@ The Godot training scene now exposes a `spatial_probe` bridge request for its kn
 This probe is intentionally limited to the training target and is labelled `godot_training_ground_truth`. It is not an RGB/YOLO depth estimate, does not identify arbitrary scene objects, and does not authorize robot movement. A real depth sensor or validated rendered-depth pipeline remains a separate requirement.
 
 
+### Simulator scene registry (new)
+
+Say `inspect simulator scene`, `what is in the simulator scene`, or
+`list simulator objects` to query the Godot scene registry. This endpoint
+currently reports only the randomized training target and the three robot tool
+positions. Its provenance is explicitly `godot_simulator_ground_truth`;
+it is not a camera detection and must not be described as vision performance.
+The target is currently a visual mesh with `graspable: false`, not a physical
+object. A live integration test is included and skips unless
+`ROX_GODOT_BIN` points to a Godot executable.
+
 ## Preflight before the first live test
 
 From `E:\\Documents\\IMPORTANT`, run this before opening ROX:
