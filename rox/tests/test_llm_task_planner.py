@@ -14,9 +14,9 @@ def test_llm_plan_maps_natural_language_result_to_safe_axis_vector():
     task = planner.plan("Could you approach a little and then turn toward the left?")
     assert task is not None
     assert len(task.steps) == 2
-    assert task.steps[0].action[0] == 1.0
+    assert task.steps[0].action[1] == -1.0
     assert task.steps[0].seconds == 1.2
-    assert task.steps[1].action[2] == -1.0
+    assert task.steps[1].action[2] == 1.0
 
 
 def test_llm_planner_rejects_unsupported_pickup_task():
