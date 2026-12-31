@@ -1,0 +1,207 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from heapq import heappop, heappush
+from itertools import count
+from math import cos, hypot, isfinite, sin
+from typing import Iterable
+
+from rox.robotics.sensors import LaserScan
+
+
+@dataclass(frozen=True)
+class Pose2D:
+    """Planar sensor pose in the map frame; x/z are metres, yaw is radians."""
+
+    x_m: float
+    z_m: float
+    yaw_rad: float = 0.0
+
+    def __post_init__(self) -> None:
+        if not all(isfinite(value) for value in (self.x_m, self.z_m, self.yaw_rad)):
+            raise ValueError("Navigation pose values must be finite.")
+
+
+class OccupancyGrid:
+    """2D occupancy map updated from measured LaserScan rays.
+
+    Cell values are -1 (unknown), 0 (observed free), and 100 (occupied).
+    Unknown cells are not traversable by the default planner.
+    """
+
+    UNKNOWN = -1
+    FREE = 0
+    OCCUPIED = 100
+
+    def __init__(
+        self,
+        width: int,
+        height: int,
+        *,
+        resolution_m: float = 0.1,
+        origin_x_m: float = -5.0,
+        origin_z_m: float = -5.0,
+    ) -> None:
+        if isinstance(width, bool) or isinstance(height, bool) or width <= 0 or height <= 0:
+            raise ValueError("Occupancy grid dimensions must be positive integers.")
+        if not isfinite(resolution_m) or resolution_m <= 0:
+            raise ValueError("Grid resolution must be finite and positive.")
+        if not isfinite(origin_x_m) or not isfinite(origin_z_m):
+            raise ValueError("Grid origin must be finite.")
+        self.width = int(width)
+        self.height = int(height)
+        self.resolution_m = float(resolution_m)
+        self.origin_x_m = float(origin_x_m)
+        self.origin_z_m = float(origin_z_m)
+        self.cells = [[self.UNKNOWN for _ in range(self.width)] for _ in range(self.height)]
+
+    def world_to_cell(self, x_m: float, z_m: float) -> tuple[int, int] | None:
+        if not isfinite(x_m) or not isfinite(z_m):
+            raise ValueError("World coordinates must be finite.")
+        col = int((x_m - self.origin_x_m) / self.resolution_m)
+        row = int((z_m - self.origin_z_m) / self.resolution_m)
+        if 0 <= col < self.width and 0 <= row < self.height:
+            return col, row
+        return None
+
+    def cell_to_world(self, cell: tuple[int, int]) -> tuple[float, float]:
+        col, row = cell
+        self._validate_cell(cell)
+        return (
+            self.origin_x_m + (col + 0.5) * self.resolution_m,
+            self.origin_z_m + (row + 0.5) * self.resolution_m,
+        )
+
+    @staticmethod
+    def _line_cells(start: tuple[int, int], end: tuple[int, int]) -> Iterable[tuple[int, int]]:
+        x0, y0 = start
+        x1, y1 = end
+        dx, dy = abs(x1 - x0), abs(y1 - y0)
+        sx = 1 if x0 < x1 else -1
+        sy = 1 if y0 < y1 else -1
+        error = dx - dy
+        while True:
+            yield x0, y0
+            if x0 == x1 and y0 == y1:
+                break
+            twice = 2 * error
+            if twice > -dy:
+                error -= dy
+                x0 += sx
+            if twice < dx:
+                error += dx
+                y0 += sy
+
+    def update_scan(self, scan: LaserScan, pose: Pose2D) -> int:
+        """Integrate one scan. Returns the number of occupied endpoints observed."""
+        origin = self.world_to_cell(pose.x_m, pose.z_m)
+        if origin is None:
+            raise ValueError("Sensor pose lies outside the occupancy grid.")
+        occupied_updates = 0
+        for index, measured_range in enumerate(scan.ranges_m):
+            angle = scan.angle_min_rad + index * scan.angle_increment_rad
+            local_x = sin(angle)
+            local_z = -cos(angle)
+            world_dx = cos(pose.yaw_rad) * local_x + sin(pose.yaw_rad) * local_z
+            world_dz = -sin(pose.yaw_rad) * local_x + cos(pose.yaw_rad) * local_z
+            has_return = measured_range < scan.range_max_m - 1e-6
+            distance = max(measured_range, scan.range_min_m) if has_return else scan.range_max_m
+            endpoint = self.world_to_cell(
+                pose.x_m + world_dx * distance,
+                pose.z_m + world_dz * distance,
+            )
+            if endpoint is None:
+                # Clip a ray at the map boundary rather than inventing an endpoint.
+                max_distance = scan.range_max_m
+                low, high = 0.0, distance
+                for _ in range(24):
+                    middle = (low + high) * 0.5
+                    candidate = self.world_to_cell(
+                        pose.x_m + world_dx * middle,
+                        pose.z_m + world_dz * middle,
+                    )
+                    if candidate is None:
+                        high = middle
+                    else:
+                        low = middle
+                        endpoint = candidate
+                if endpoint is None:
+                    continue
+            ray_cells = list(self._line_cells(origin, endpoint))
+            free_cells = ray_cells[:-1] if has_return else ray_cells
+            for col, row in free_cells:
+                self.cells[row][col] = self.FREE
+            if has_return:
+                col, row = endpoint
+                self.cells[row][col] = self.OCCUPIED
+                occupied_updates += 1
+        return occupied_updates
+
+    def is_traversable(self, cell: tuple[int, int], *, allow_unknown: bool = False) -> bool:
+        self._validate_cell(cell)
+        col, row = cell
+        value = self.cells[row][col]
+        return value == self.FREE or (allow_unknown and value == self.UNKNOWN)
+
+    def _validate_cell(self, cell: tuple[int, int]) -> None:
+        col, row = cell
+        if not (0 <= col < self.width and 0 <= row < self.height):
+            raise ValueError("Grid cell is outside the map.")
+
+    def plan_astar(
+        self,
+        start_world: tuple[float, float],
+        goal_world: tuple[float, float],
+        *,
+        allow_unknown: bool = False,
+    ) -> list[tuple[float, float]] | None:
+        """Plan an 8-connected collision-safe path through observed free cells."""
+        start = self.world_to_cell(*start_world)
+        goal = self.world_to_cell(*goal_world)
+        if start is None or goal is None:
+            raise ValueError("Start and goal must lie inside the occupancy grid.")
+        if not self.is_traversable(start, allow_unknown=allow_unknown):
+            return None
+        if not self.is_traversable(goal, allow_unknown=allow_unknown):
+            return None
+        serial = count()
+        frontier: list[tuple[float, int, tuple[int, int]]] = []
+        heappush(frontier, (0.0, next(serial), start))
+        costs = {start: 0.0}
+        parents: dict[tuple[int, int], tuple[int, int]] = {}
+        directions = (
+            (-1, 0, 1.0), (1, 0, 1.0), (0, -1, 1.0), (0, 1, 1.0),
+            (-1, -1, 1.41421356237), (-1, 1, 1.41421356237),
+            (1, -1, 1.41421356237), (1, 1, 1.41421356237),
+        )
+        while frontier:
+            _, _, current = heappop(frontier)
+            if current == goal:
+                cells = [current]
+                while current in parents:
+                    current = parents[current]
+                    cells.append(current)
+                cells.reverse()
+                return [self.cell_to_world(cell) for cell in cells]
+            current_cost = costs[current]
+            for dx, dz, step_cost in directions:
+                neighbour = (current[0] + dx, current[1] + dz)
+                if not (0 <= neighbour[0] < self.width and 0 <= neighbour[1] < self.height):
+                    continue
+                if not self.is_traversable(neighbour, allow_unknown=allow_unknown):
+                    continue
+                if dx and dz:
+                    side_a = (current[0] + dx, current[1])
+                    side_b = (current[0], current[1] + dz)
+                    if not self.is_traversable(side_a, allow_unknown=allow_unknown):
+                        continue
+                    if not self.is_traversable(side_b, allow_unknown=allow_unknown):
+                        continue
+                candidate = current_cost + step_cost
+                if candidate >= costs.get(neighbour, float("inf")):
+                    continue
+                costs[neighbour] = candidate
+                parents[neighbour] = current
+                heuristic = hypot(goal[0] - neighbour[0], goal[1] - neighbour[1])
+                heappush(frontier, (candidate + heuristic, next(serial), neighbour))
+        return None
