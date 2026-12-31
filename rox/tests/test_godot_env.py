@@ -57,7 +57,7 @@ def test_godot_reach_action_validation_without_launching_process():
 
 def test_navigation_mission_replans_and_stops_after_goal(monkeypatch):
     env = object.__new__(GodotReachEnv)
-    scan_sequences = iter((10, 11))
+    scan_sequences = iter((10, 11, 12))
     env.read_scan = lambda: type("Scan", (), {"sequence": next(scan_sequences)})()
     first = NavigationCommand(0.4, -0.2, False, (0.4, -0.2), ((0.0, 0.0), (0.4, -0.2)))
     reached = NavigationCommand(0.0, 0.0, True, (0.4, -0.2), ((0.0, 0.0), (0.4, -0.2)))
