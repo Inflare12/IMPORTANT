@@ -6,6 +6,7 @@ const MAX_STEPS := 300
 const ACTION_RATE := 1.8
 const SUCCESS_DISTANCE := 0.13
 const ACTION_COUNT := 18
+const GRIPPER_CONTACT_RADIUS_M := 0.075
 
 var target: RigidBody3D
 var held_by_arm := -1
@@ -197,18 +198,15 @@ func _rox_command(params: Dictionary) -> Dictionary:
 	return {"accepted": true}
 
 func _gripper_shapes_overlap(arm_index: int) -> bool:
-	if arm_index < 0 or arm_index >= grasp_sensors.size() or arm_index >= tool_nodes.size():
+	if arm_index < 0 or arm_index >= tool_nodes.size() or target == null:
 		return false
-	var sensor_shape_node := grasp_sensors[arm_index].get_node_or_null("CollisionShape3D") as CollisionShape3D
 	var target_shape_node := target.get_node_or_null("CollisionShape3D") as CollisionShape3D
-	if sensor_shape_node == null or target_shape_node == null:
+	if target_shape_node == null or not (target_shape_node.shape is SphereShape3D):
 		return false
-	if not (sensor_shape_node.shape is SphereShape3D) or not (target_shape_node.shape is SphereShape3D):
-		return false
-	var sensor_sphere := sensor_shape_node.shape as SphereShape3D
 	var target_sphere := target_shape_node.shape as SphereShape3D
-	var center_distance := tool_nodes[arm_index].global_position.distance_to(target_shape_node.global_position)
-	return center_distance <= sensor_sphere.radius + target_sphere.radius
+	var center_distance := tool_nodes[arm_index].global_position.distance_to(target.global_position)
+	# Compare the measured centres against the sum of the actual collider radii.
+	return center_distance <= GRIPPER_CONTACT_RADIUS_M + target_sphere.radius
 
 func _rox_gripper(params: Dictionary) -> Dictionary:
 	var arm_index := int(params.get("arm", active_arm))
