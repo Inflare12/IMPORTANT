@@ -111,7 +111,7 @@ class ROXInteractive:
             raise EOFError
         if command in {"help", "what can you do"}:
             self.say(
-                "I can report my simulator state, move the base, rotate the turret, "
+                "I can report simulator state and inspect simulator ground-truth objects, move the base, rotate the turret, "
                 "move the three arms, run short command sequences, and attempt the trained reach task. "
                 "Grasping and delivery are not implemented; camera detection needs --vision-model."
             )
