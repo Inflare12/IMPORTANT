@@ -5,11 +5,11 @@ from rox.robotics.controller import RobotController
 from rox.robotics.leases import ControlLeaseManager, LeaseSnapshot
 from rox.robotics.runtime import RobotRuntime
 from rox.robotics.sensors import BatterySample, CameraFrameStatus, ImuSample, LaserScan, LidarSource
-from rox.robotics.navigation import OccupancyGrid, Pose2D
+from rox.robotics.navigation import AStarNavigationController, AStarPathFollower, NavigationCommand, OccupancyGrid, Pose2D
 
 __all__ = [
     "JointLimit", "RobotCommand", "SafetyState", "SafetySupervisor",
     "RobotController", "ControlLeaseManager", "LeaseSnapshot", "RobotRuntime",
     "BatterySample", "CameraFrameStatus", "ImuSample", "LaserScan", "LidarSource",
-    "OccupancyGrid", "Pose2D",
+    "OccupancyGrid", "Pose2D", "AStarPathFollower", "AStarNavigationController", "NavigationCommand",
 ]
