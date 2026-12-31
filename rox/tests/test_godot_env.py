@@ -23,7 +23,7 @@ from rox.robotics.safety import SafetySupervisor
 def _minimal_png_header(width=640, height=480):
     # PNG signature + IHDR chunk header; enough for capture_frame boundary checks.
     return (
-        b"\\x89PNG\\r\\n\\x1a\\n"
+        b"\x89PNG\r\n\x1a\n"
         + (13).to_bytes(4, "big")
         + b"IHDR"
         + width.to_bytes(4, "big")
@@ -133,7 +133,7 @@ def test_godot_training_project_live_bridge():
         assert info["steps"] == 1
         assert info["base_collision_blocked"] is False
         camera_png = env_a.capture_frame()
-        assert camera_png[:8] == b"\\x89PNG\\r\\n\\x1a\\n"
+        assert camera_png[:8] == b"\x89PNG\r\n\x1a\n"
         assert int.from_bytes(camera_png[16:20], "big") > 0
         assert int.from_bytes(camera_png[20:24], "big") > 0
         probe = env_a.capture_spatial_probe()
