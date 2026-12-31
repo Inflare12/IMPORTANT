@@ -325,3 +325,130 @@ class AStarNavigationController:
         if self._follower is None:
             return None
         return self._follower.next_command(pose)
+
+
+@dataclass(frozen=True)
+class LocalizationResult:
+    """Pose estimate from scan-to-occupancy-grid matching."""
+
+    pose: Pose2D
+    score: float
+    matched: bool
+    map_revision: int
+
+
+class ScanMatcherLocalizer:
+    """Small 2D correlative scan matcher with an occupancy-grid submap.
+
+    The first scan initializes the map at the supplied odometry pose. Later
+    scans search a bounded neighbourhood around odometry and align measured
+    endpoints against previously occupied cells. If evidence is insufficient,
+    the update is rejected instead of silently treating odometry as localization.
+    This is a lightweight local SLAM baseline, not a production loop-closure system.
+    """
+
+    def __init__(
+        self,
+        grid: OccupancyGrid,
+        *,
+        search_translation_m: float = 0.25,
+        translation_step_m: float | None = None,
+        search_yaw_rad: float = 0.20,
+        yaw_step_rad: float = 0.05,
+        sample_stride: int = 4,
+        minimum_correspondences: int = 4,
+        minimum_score: float = 0.35,
+        free_space_penalty: float = 0.25,
+    ) -> None:
+        values = (search_translation_m, search_yaw_rad, yaw_step_rad, minimum_score, free_space_penalty)
+        if not all(isfinite(value) for value in values):
+            raise ValueError("Scan matcher settings must be finite.")
+        if search_translation_m < 0 or search_yaw_rad < 0 or yaw_step_rad <= 0:
+            raise ValueError("Scan matcher search bounds/steps are invalid.")
+        step = translation_step_m if translation_step_m is not None else grid.resolution_m
+        if not isfinite(step) or step <= 0:
+            raise ValueError("Translation step must be finite and positive.")
+        if isinstance(sample_stride, bool) or not isinstance(sample_stride, int) or sample_stride <= 0:
+            raise ValueError("Sample stride must be a positive integer.")
+        if isinstance(minimum_correspondences, bool) or not isinstance(minimum_correspondences, int) or minimum_correspondences < 1:
+            raise ValueError("Minimum correspondences must be a positive integer.")
+        if not 0.0 <= minimum_score <= 1.0 or not 0.0 <= free_space_penalty <= 1.0:
+            raise ValueError("Scan matcher score parameters must be in [0, 1].")
+        self.grid = grid
+        self.search_translation_m = search_translation_m
+        self.translation_step_m = step
+        self.search_yaw_rad = search_yaw_rad
+        self.yaw_step_rad = yaw_step_rad
+        self.sample_stride = sample_stride
+        self.minimum_correspondences = minimum_correspondences
+        self.minimum_score = minimum_score
+        self.free_space_penalty = free_space_penalty
+        self._initialized = False
+        self._pose: Pose2D | None = None
+
+    @property
+    def pose(self) -> Pose2D | None:
+        return self._pose
+
+    @staticmethod
+    def _angle_error(a: float, b: float) -> float:
+        from math import atan2
+        return atan2(sin(a - b), cos(a - b))
+
+    def _score(self, scan: LaserScan, candidate: Pose2D) -> tuple[float, int]:
+        occupied = 0
+        free = 0
+        known = 0
+        for index in range(0, len(scan.ranges_m), self.sample_stride):
+            distance = scan.ranges_m[index]
+            if distance >= scan.range_max_m - 1e-6 or distance < scan.range_min_m:
+                continue
+            angle = scan.angle_min_rad + index * scan.angle_increment_rad
+            local_x = sin(angle) * distance
+            local_z = -cos(angle) * distance
+            world_x = candidate.x_m + cos(candidate.yaw_rad) * local_x + sin(candidate.yaw_rad) * local_z
+            world_z = candidate.z_m - sin(candidate.yaw_rad) * local_x + cos(candidate.yaw_rad) * local_z
+            cell = self.grid.world_to_cell(world_x, world_z)
+            if cell is None:
+                continue
+            col, row = cell
+            value = self.grid.cells[row][col]
+            if value == OccupancyGrid.OCCUPIED:
+                occupied += 1
+                known += 1
+            elif value == OccupancyGrid.FREE:
+                free += 1
+                known += 1
+        if known < self.minimum_correspondences:
+            return -1.0, known
+        return (occupied - self.free_space_penalty * free) / known, known
+
+    def update(self, scan: LaserScan, odometry_pose: Pose2D) -> LocalizationResult | None:
+        """Match a scan near odometry, integrate it, or reject weak evidence."""
+        if not self._initialized:
+            self.grid.update_scan(scan, odometry_pose)
+            self._pose = odometry_pose
+            self._initialized = True
+            return LocalizationResult(odometry_pose, 1.0, False, self.grid.revision)
+
+        translation_steps = int(self.search_translation_m / self.translation_step_m + 1e-9)
+        yaw_steps = int(self.search_yaw_rad / self.yaw_step_rad + 1e-9)
+        best_pose: Pose2D | None = None
+        best_score = -1.0
+        best_known = 0
+        for ix in range(-translation_steps, translation_steps + 1):
+            x = odometry_pose.x_m + ix * self.translation_step_m
+            for iz in range(-translation_steps, translation_steps + 1):
+                z = odometry_pose.z_m + iz * self.translation_step_m
+                for iyaw in range(-yaw_steps, yaw_steps + 1):
+                    yaw = odometry_pose.yaw_rad + iyaw * self.yaw_step_rad
+                    candidate = Pose2D(x, z, yaw)
+                    score, known = self._score(scan, candidate)
+                    if score > best_score or (score == best_score and known > best_known):
+                        best_pose, best_score, best_known = candidate, score, known
+
+        if best_pose is None or best_score < self.minimum_score:
+            return None
+        self.grid.update_scan(scan, best_pose)
+        self._pose = best_pose
+        return LocalizationResult(best_pose, best_score, True, self.grid.revision)
