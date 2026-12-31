@@ -60,6 +60,11 @@ func _build_training_world() -> void:
 	floor_body.add_child(floor)
 	add_child(floor_body)
 
+	# Physical obstacles are part of the training world, not a synthetic sensor list.
+	_add_training_obstacle("LidarObstacleNorth", Vector3(0.0, 0.4, -1.5), Vector3(0.55, 0.8, 0.18))
+	_add_training_obstacle("LidarObstacleEast", Vector3(1.45, 0.4, 0.25), Vector3(0.18, 0.8, 0.65))
+	_add_training_obstacle("LidarObstacleWest", Vector3(-1.35, 0.4, -0.55), Vector3(0.18, 0.8, 0.55))
+
 	target = RigidBody3D.new()
 	target.name = "TrainingTarget"
 	target.mass = 0.12
@@ -296,3 +301,22 @@ func _rox_lidar_scan() -> Dictionary:
 	if lidar_sensor == null or not is_instance_valid(lidar_sensor):
 		return {"error": "ROX LiDAR sensor is not initialized."}
 	return lidar_sensor.scan()
+
+func _add_training_obstacle(obstacle_name: String, obstacle_position: Vector3, obstacle_size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.name = obstacle_name
+	body.position = obstacle_position
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = obstacle_size
+	collision.shape = shape
+	body.add_child(collision)
+	var mesh_node := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = obstacle_size
+	mesh_node.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.48, 0.32, 0.2)
+	mesh_node.material_override = material
+	body.add_child(mesh_node)
+	add_child(body)
