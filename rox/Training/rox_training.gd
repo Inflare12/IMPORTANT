@@ -66,12 +66,8 @@ func _build_training_world() -> void:
 	training_light.rotation = Vector3(-0.8, -0.5, 0.0)
 	add_child(training_light)
 
-	training_camera = Camera3D.new()
-	training_camera.name = "TrainingCamera"
-	training_camera.position = Vector3(0.0, 2.6, 4.8)
-	training_camera.rotation = Vector3(-0.32, 0.0, 0.0)
-	training_camera.cull_mask = 1
-	chassis.add_child(training_camera)
+	# Use ROX's actual top camera for training captures; do not add a fourth camera.
+	training_camera = turret.get_node("HeadCameraStalk/TopCamera") as Camera3D
 	training_camera.current = true
 
 	lidar_sensor = LIDAR_SCRIPT.new()
