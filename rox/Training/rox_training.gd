@@ -52,11 +52,10 @@ func _update_grasp_contacts() -> void:
 			continue
 		var query := PhysicsShapeQueryParameters3D.new()
 		query.shape = shape_node.shape
-		query.transform = shape_node.global_transform
-		query.collision_mask = target.collision_layer
+		query.transform = tool_nodes[arm_index].global_transform
+		query.collision_mask = 1
 		query.collide_with_bodies = true
 		query.collide_with_areas = false
-		query.exclude = [chassis.get_rid()]
 		for hit in space.intersect_shape(query, 8):
 			if hit.get("collider") == target:
 				grasp_contact_by_arm[arm_index] = true
@@ -164,7 +163,8 @@ func _rox_reset(options: Dictionary = {}) -> Dictionary:
 	target.angular_velocity = Vector3.ZERO
 	if bool(options.get("target_at_tool", false)):
 		target.global_position = origin
-		target.freeze = true
+		target.freeze = false
+		target.sleeping = true
 	else:
 		target.global_position = origin + Vector3(randf_range(-0.28, 0.28), randf_range(-0.22, 0.22), randf_range(-0.28, 0.28))
 		target.freeze = false
