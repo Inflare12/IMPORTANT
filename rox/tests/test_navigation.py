@@ -21,7 +21,7 @@ def test_lidar_scan_updates_occupancy_grid_and_astar_routes_around_obstacle():
     assert obstacle is not None
     assert grid.cells[obstacle[1]][obstacle[0]] == OccupancyGrid.OCCUPIED
 
-    path = grid.plan_astar((0.0, 0.0), (0.3, -3.0))
+    path = grid.plan_astar((0.0, 0.0), (0.3, -3.0), robot_radius_m=0.0)
     assert path is not None
     assert len(path) > 2
     for x, z in path:
@@ -61,3 +61,17 @@ def test_world_to_cell_rejects_coordinates_just_below_negative_origin():
     grid = OccupancyGrid(10, 10, resolution_m=0.1, origin_x_m=0.0, origin_z_m=0.0)
     assert grid.world_to_cell(-0.001, 0.5) is None
     assert grid.world_to_cell(0.5, -0.001) is None
+
+
+
+def test_astar_inflates_obstacles_for_robot_footprint():
+    grid = OccupancyGrid(40, 40, resolution_m=0.1, origin_x_m=-2.0, origin_z_m=-2.0)
+    grid.cells = [[OccupancyGrid.FREE for _ in range(grid.width)] for _ in range(grid.height)]
+    obstacle = grid.world_to_cell(0.0, 0.0)
+    assert obstacle is not None
+    grid.cells[obstacle[1]][obstacle[0]] = OccupancyGrid.OCCUPIED
+
+    path = grid.plan_astar((-1.0, 0.0), (1.0, 0.0), robot_radius_m=0.25)
+    assert path is not None
+    for x, z in path:
+        assert (x * x + z * z) ** 0.5 > 0.25
