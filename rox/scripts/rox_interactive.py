@@ -245,6 +245,10 @@ class ROXInteractive:
             while time.monotonic() < deadline:
                 try:
                     policy_observation = self._policy_observation()
+                    if policy_observation.shape == (6,) and policy_observation[5] < 0.5:
+                        self.advance(np.zeros(18, dtype=np.float32), 0.1)
+                        self.say("The target is not visible to my camera. I stopped the visual policy safely.")
+                        return
                 except Exception as exc:
                     self.advance(np.zeros(18, dtype=np.float32), 0.1)
                     self.say(f"Visual policy stopped safely because camera perception failed: {exc}")
