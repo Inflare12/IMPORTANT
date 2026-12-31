@@ -166,10 +166,12 @@ func _rox_reset(options: Dictionary = {}) -> Dictionary:
 	if bool(options.get("target_at_tool", false)):
 		target.global_position = origin
 		target.freeze = false
-		target.sleeping = true
+		target.gravity_scale = 0.0
+		target.sleeping = false
 	else:
 		target.global_position = origin + Vector3(randf_range(-0.28, 0.28), randf_range(-0.22, 0.22), randf_range(-0.28, 0.28))
 		target.freeze = false
+		target.gravity_scale = 1.0
 	last_distance = _active_distance()
 	# Force a fresh physics-frame sample after all reset transforms are applied.
 	if lidar_sensor != null and is_instance_valid(lidar_sensor):
