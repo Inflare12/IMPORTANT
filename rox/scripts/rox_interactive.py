@@ -41,6 +41,7 @@ class ROXInteractive:
         self.speaker = None
         self._ollama_start_attempted = False
         self._interrupt_requested = Event()
+        self._command_active = Event()
 
     def say(self, message: str) -> None:
         print(f"ROX: {message}")
@@ -184,9 +185,11 @@ class ROXInteractive:
             while time.monotonic() < deadline:
                 action, _ = self.model.predict(self.observation, deterministic=True)
                 result = self.advance(np.asarray(action, dtype=np.float32), 0.05)
-                if result.get("terminated") or result.get("truncated"):
+                if result.get("terminated") or result.get("truncated") or result.get("interrupted"):
                     break
-            if result.get("terminated"):
+            if result.get("interrupted"):
+                self.say("Reach task interrupted.")
+            elif result.get("terminated"):
                 self.say(f"Reach task completed. Final distance: {result.get('distance_m', 0):.3f} metres.")
             else:
                 self.say(f"Reach task did not complete. Current distance: {result.get('distance_m', 0):.3f} metres.")
@@ -204,7 +207,10 @@ class ROXInteractive:
             try:
                 for step in task.steps:
                     before = self.state().get("state", {})
-                    self.advance(np.asarray(step.action, dtype=np.float32), step.seconds)
+                    step_result = self.advance(np.asarray(step.action, dtype=np.float32), step.seconds)
+                    if step_result.get("interrupted"):
+                        self.say("Task interrupted. All remaining steps were cancelled.")
+                        return
                     after = self.state().get("state", {})
                     executed.append(step.phrase)
                     changed = motion_confirmed(before, after, step.action)
@@ -310,10 +316,13 @@ def voice_loop(
             phrase = pending.get()
             if phrase is None:
                 return
+            agent._command_active.set()
             try:
                 agent.execute(phrase)
             except Exception as exc:
                 agent.say(f"Command failed safely: {exc}")
+            finally:
+                agent._command_active.clear()
 
     worker = Thread(target=command_worker, name="rox-command-worker", daemon=True)
     worker.start()
@@ -339,12 +348,15 @@ def voice_loop(
                     normalized = " ".join(phrase.lower().strip().split())
                     stop_phrases = {"stop", "halt", "freeze", "emergency stop", "cancel", "stop rox", "rox stop"}
                     if normalized in stop_phrases:
-                        agent.interrupt()
+                        if agent._command_active.is_set():
+                            agent.interrupt()
+                        else:
+                            agent.advance(np.zeros(18, dtype=np.float32), 0.1)
                         try:
                             pending.get_nowait()
                         except Empty:
                             pass
-                        print("[VOICE] Interrupt requested; active motion will receive a zero-action stop.")
+                        print("[VOICE] Stop request processed; active motion received or was sent a zero-action command.")
                         continue
                     command = extract_wake_command(phrase, wake_word)
                     if command is None:
