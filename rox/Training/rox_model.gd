@@ -14,6 +14,8 @@ var turret: Node3D
 var joint_angles := PackedFloat32Array()
 var joint_nodes: Array[Node3D] = []
 var tool_nodes: Array[Marker3D] = []
+var gripper_fingers: Array[Array] = []
+var gripper_open := [true, true, true]
 
 func _ready() -> void:
 	_build_model()
@@ -85,6 +87,7 @@ func _build_model() -> void:
 		for joint in item.joints:
 			joint_nodes.append(joint)
 		tool_nodes.append(item.tool)
+		gripper_fingers.append(item.fingers)
 
 	joint_angles = PackedFloat32Array()
 	for index in range(JOINT_COUNT):
@@ -117,11 +120,21 @@ func _build_arm(parent: Node3D, arm_name: String, mount: Vector3, lengths: Array
 	tool.name = "ToolCamera"
 	current.add_child(tool)
 	_add_box(current, "ToolHousing", Vector3(0.12, 0.1, 0.12), Vector3.ZERO, Color(0.12, 0.17, 0.22))
+	var finger_a := Node3D.new()
+	finger_a.name = "GripperFingerLeft"
+	finger_a.position = Vector3(0.0, 0.0, -0.055)
+	current.add_child(finger_a)
+	_add_box(finger_a, "FingerMesh", Vector3(0.13, 0.035, 0.035), Vector3(0.075, 0.0, 0.0), Color(0.12, 0.17, 0.22))
+	var finger_b := Node3D.new()
+	finger_b.name = "GripperFingerRight"
+	finger_b.position = Vector3(0.0, 0.0, 0.055)
+	current.add_child(finger_b)
+	_add_box(finger_b, "FingerMesh", Vector3(0.13, 0.035, 0.035), Vector3(0.075, 0.0, 0.0), Color(0.12, 0.17, 0.22))
 	var camera := Camera3D.new()
 	camera.name = "WristCamera"
 	camera.position = Vector3(0.06, 0.08, 0.08)
 	current.add_child(camera)
-	return {"joints": joints, "tool": tool}
+	return {"joints": joints, "tool": tool, "fingers": [finger_a, finger_b]}
 
 func _add_box(parent: Node3D, node_name: String, size: Vector3, offset: Vector3, color: Color) -> void:
 	var node := MeshInstance3D.new()
@@ -148,6 +161,14 @@ func _add_cylinder(parent: Node3D, node_name: String, radius: float, height: flo
 	material.albedo_color = color
 	node.material_override = material
 	parent.add_child(node)
+
+func set_gripper_open(arm_index: int, is_open: bool) -> void:
+	if arm_index < 0 or arm_index >= gripper_fingers.size():
+		return
+	gripper_open[arm_index] = is_open
+	var spread := 0.42 if is_open else 0.0
+	gripper_fingers[arm_index][0].rotation.x = -spread
+	gripper_fingers[arm_index][1].rotation.x = spread
 
 func set_joint_angles(values: Array) -> void:
 	if values.size() != JOINT_COUNT:
