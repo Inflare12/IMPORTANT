@@ -95,3 +95,5 @@ def test_ros2_twist_sink_rejects_commands_without_deadman_or_outside_limits():
         sink.send(RobotCommand(base={"linear_x_m_s": 0.2}, deadman=True))
     with pytest.raises(ValueError, match="base velocity only"):
         sink.send(RobotCommand(joints={"shoulder": 0.1}, deadman=True))
+    with pytest.raises(ValueError, match="Unsupported ROS 2 base"):
+        sink.send(RobotCommand(base={"forward": 0.1}, deadman=True))
