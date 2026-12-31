@@ -1,0 +1,58 @@
+from math import hypot
+
+import pytest
+
+from rox.robotics.navigation import OccupancyGrid, Pose2D
+from rox.robotics.sensors import LaserScan
+
+
+def test_lidar_scan_updates_occupancy_grid_and_astar_routes_around_obstacle():
+    ranges = [6.0] * 181
+    ranges[90] = 2.0  # Realistic forward obstacle return at zero radians.
+    scan = LaserScan.create(
+        ranges,
+        angle_min_rad=-3.141592653589793,
+        angle_increment_rad=2 * 3.141592653589793 / 180,
+        range_min_m=0.12,
+        range_max_m=6.0,
+    )
+    grid = OccupancyGrid(80, 80, resolution_m=0.15, origin_x_m=-6.0, origin_z_m=-6.0)
+    assert grid.update_scan(scan, Pose2D(0.0, 0.0, 0.0)) >= 1
+
+    obstacle = grid.world_to_cell(0.0, -2.0)
+    assert obstacle is not None
+    assert grid.cells[obstacle[1]][obstacle[0]] == OccupancyGrid.OCCUPIED
+
+    path = grid.plan_astar((0.0, 0.0), (0.3, -3.0))
+    assert path is not None
+    assert len(path) > 2
+    for x, z in path:
+        cell = grid.world_to_cell(x, z)
+        assert cell is not None
+        assert grid.is_traversable(cell)
+
+
+def test_astar_refuses_unknown_or_occupied_goals_by_default():
+    grid = OccupancyGrid(20, 20, resolution_m=0.1, origin_x_m=-1.0, origin_z_m=-1.0)
+    start = grid.world_to_cell(0.0, 0.0)
+    goal = grid.world_to_cell(0.5, 0.5)
+    assert start is not None and goal is not None
+    grid.cells[start[1]][start[0]] = OccupancyGrid.FREE
+    assert grid.plan_astar((0.0, 0.0), (0.5, 0.5)) is None
+    grid.cells[goal[1]][goal[0]] = OccupancyGrid.OCCUPIED
+    assert grid.plan_astar((0.0, 0.0), (0.5, 0.5), allow_unknown=True) is None
+
+
+def test_grid_rejects_invalid_dimensions_and_out_of_bounds_pose():
+    with pytest.raises(ValueError):
+        OccupancyGrid(0, 10)
+    grid = OccupancyGrid(10, 10, origin_x_m=0.0, origin_z_m=0.0)
+    scan = LaserScan.create(
+        [1.0],
+        angle_min_rad=0.0,
+        angle_increment_rad=1.0,
+        range_min_m=0.1,
+        range_max_m=5.0,
+    )
+    with pytest.raises(ValueError, match="outside"):
+        grid.update_scan(scan, Pose2D(-1.0, 0.0))
