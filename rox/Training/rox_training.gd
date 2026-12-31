@@ -133,7 +133,7 @@ func _rox_reset(options: Dictionary = {}) -> Dictionary:
 		target.reparent(self, true)
 		target.freeze = false
 		held_by_arm = -1
-	grasp_contact_by_arm = [false, false, false]
+	grasp_contact_by_arm.fill(false)
 	for arm_index in range(ARM_COUNT):
 		set_gripper_open(arm_index, true)
 	var selected_seed := int(options.get("seed", randi()))
