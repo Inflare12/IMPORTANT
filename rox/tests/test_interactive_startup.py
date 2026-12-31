@@ -101,3 +101,34 @@ def test_active_motion_interruption_sends_zero_action():
     assert result["interrupted"] is True
     assert len(agent.env.actions) == 1
     assert np.all(agent.env.actions[0] == 0.0)
+
+
+def test_coordinate_navigation_command_parser_requires_explicit_finite_coordinates():
+    assert MODULE.parse_navigation_goal("navigate to x=1.25 z=-2") == (1.25, -2.0)
+    assert MODULE.parse_navigation_goal("go to x -0.5, z 2.75") == (-0.5, 2.75)
+    assert MODULE.parse_navigation_goal("navigate to the office") is None
+    assert MODULE.parse_navigation_goal("navigate to x=nan z=2") is None
+
+
+def test_interactive_coordinate_navigation_calls_bounded_executor():
+    class FakeEnvironment:
+        def __init__(self):
+            self.goal = None
+            self.cancel_event = None
+
+        def navigate_to(self, goal, *, cancel_event=None):
+            self.goal = goal
+            self.cancel_event = cancel_event
+            return {"status": "reached_goal", "steps": 4}
+
+    agent = object.__new__(MODULE.ROXInteractive)
+    agent.env = FakeEnvironment()
+    agent.state = lambda: {"state": {}}
+    agent._interrupt_requested = Event()
+    messages = []
+    agent.say = messages.append
+
+    agent.execute("navigate to x=1 z=-2")
+    assert agent.env.goal == (1.0, -2.0)
+    assert agent.env.cancel_event is agent._interrupt_requested
+    assert any("Navigation complete" in message for message in messages)
