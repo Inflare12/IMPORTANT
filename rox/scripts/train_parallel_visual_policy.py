@@ -37,7 +37,7 @@ def main() -> None:
     parser.add_argument("--godot", required=True, help="Godot GUI executable.")
     parser.add_argument("--vision-model", type=Path, required=True, help="Trained local YOLO best.pt.")
     parser.add_argument("--minutes", type=float, default=20.0)
-    parser.add_argument("--n-envs", type=int, default=4)
+    parser.add_argument("--n-envs", type=int, default=2)
     parser.add_argument("--output", type=Path, default=Path(".rox/models/rox_parallel_visual_ppo.zip"))
     parser.add_argument("--seed", type=int, default=2026)
     args = parser.parse_args()
@@ -48,8 +48,8 @@ def main() -> None:
         parser.error(f"Vision weights not found: {weights}")
     if not Path(godot).is_file():
         parser.error(f"Godot executable not found: {godot}")
-    if not 1 <= args.n_envs <= 8:
-        parser.error("--n-envs must be between 1 and 8 (each worker launches a Godot GUI).")
+    if not 1 <= args.n_envs <= 4:
+        parser.error("--n-envs must be between 1 and 4 (each worker launches a Godot GUI).")
     if not 0.1 <= args.minutes <= 240:
         parser.error("--minutes must be between 0.1 and 240.")
 
