@@ -18,7 +18,7 @@ def test_live_godot_gripper_grasp_and_release():
         assert closed["verified"] is True
         assert closed["object_id"] == "training_target"
         scene = env._request("scene.observe")
-        assert scene["objects"][0]["held_by_arm"] == scene["robot"]["active_arm"] if "active_arm" in scene["robot"] else scene["objects"][0]["held_by_arm"] >= 0
+        assert scene["objects"][0]["held_by_arm"] == scene["robot"]["active_arm"]
         opened = env.gripper_command("open")
         assert opened["released"] is True
         scene_after = env._request("scene.observe")
