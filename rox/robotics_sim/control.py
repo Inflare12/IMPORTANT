@@ -163,13 +163,15 @@ class Coordinator:
         return False
 
     def _pick(self, position, approach, deadline):
+        # Never let a failed retry reuse a previous grasp's placement coordinates.
+        self.object_held = False
+        self.last_grasp_position = None
         self.send(base={"forward": 0, "yaw": 0})
         time.sleep(.6)
         settled = self.detect()
         if settled is None:
             return {"success": False, "reason": "Target lost while braking."}
         position = settled.position
-        self.last_grasp_position = position.copy()
         above = position.copy()
         direction = np.array([position[0]+.333, 0, position[2]+.292])
         direction /= max(1e-6, np.linalg.norm(direction))
@@ -215,6 +217,7 @@ class Coordinator:
         lift_check = self.client.request("verify_lift")
         success = self._lift_is_verified(contact, lift_check)
         self.object_held = bool(success)
+        self.last_grasp_position = position.copy() if success else None
         height = lift_check.get("height_m") if isinstance(lift_check, dict) else None
         return {"success": bool(success), "height_m": height,
                 "reason": "Block lift and lower-gripper contact verified." if success
