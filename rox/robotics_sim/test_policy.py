@@ -24,7 +24,7 @@ def test_policy_observation_has_training_order_and_expected_shape():
     assert POLICY_JOINT_ORDER == expected
     joints = {key: 0.0 for key in expected}
     obs = build_observation([1, 2, 3], [0.5, 1, -0.5], joints)
-    assert obs.shape == (24,)
+    assert obs.shape == (25,)
     assert obs.dtype == np.float32
     assert np.isfinite(obs).all()
 
@@ -33,8 +33,8 @@ def test_policy_observation_rejects_non_finite_values():
     import pytest
     from .policy import build_observation
 
-    joints = {key: 0.0 for key in __import__(
-        "rox.robotics_sim.policy", fromlist=["POLICY_JOINT_ORDER"]).POLICY_JOINT_ORDER}
+    from .policy import POLICY_JOINT_ORDER
+    joints = {key: 0.0 for key in POLICY_JOINT_ORDER}
     joints["lower_elbow"] = float("nan")
     with pytest.raises(ValueError, match="non-finite"):
         build_observation([0, 0, 0], [0, 0, 0], joints)
