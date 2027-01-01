@@ -67,6 +67,11 @@ def run_policy(coordinator, checkpoint, task, max_steps=150):
                 np.clip(state["joints"][key] / 1.7, -1, 1)
                 for key in observation_joint_order
             )
+            expected_shape = model.observation_space["obs"].shape
+            if expected_shape != (len(obs),):
+                raise ValueError(
+                    f"Checkpoint expects observation shape {expected_shape}, got {(len(obs),)}."
+                )
             action, _ = model.predict(
                 {"obs": np.asarray(obs, dtype=np.float32)}, deterministic=True
             )
