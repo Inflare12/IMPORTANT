@@ -169,6 +169,12 @@ class Planner:
             plan = self._decode_plan(raw_plan)
         if plan.get("task") not in allowed:
             raise ValueError("The reasoning model could not produce a supported task after one retry.")
+        request_text = text.lower()
+        boundary_intent = any(word in request_text for word in
+                              ("boundary", "boundaries", "all sides", "every side", "each side",
+                               "touch the walls", "touch all walls", "perimeter"))
+        if boundary_intent:
+            raise ValueError("Boundary-touch navigation is not implemented yet; ROX did not execute a partial plan.")
         if plan["task"] == "respond":
             if set(plan) != {"task", "reply"} or not isinstance(plan["reply"], str) or not 0 < len(plan["reply"]) <= 1200:
                 raise ValueError("The model returned an invalid reply.")
@@ -195,12 +201,6 @@ class Planner:
                 steps = normalized
             if not isinstance(steps, list) or not 1 <= len(steps) <= 4 or set(plan) - {"task", "steps"}:
                 raise ValueError("The model returned an invalid sequence; no actions were executed.")
-            request = text.lower()
-            boundary_intent = any(word in request for word in
-                                  ("boundary", "boundaries", "all sides", "every side", "each side",
-                                   "touch the walls", "touch all walls", "perimeter"))
-            if boundary_intent:
-                raise ValueError("Boundary-touch navigation is not implemented yet; ROX did not execute a partial plan.")
             plan = {"task": "sequence", "steps": steps}
         elif set(plan) != {"task"}:
             raise ValueError("The model returned unexpected task fields.")
