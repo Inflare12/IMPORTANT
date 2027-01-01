@@ -22,7 +22,11 @@ class LocalOpenAICompatibleProvider(AIProvider):
     def generate(self, request: AIRequest) -> AIResponse:
         payload = {
             "model": request.model or self.default_model,
-            "messages": [{"role": "user", "content": request.prompt}],
+            "messages": [
+                {"role": "system", "content": "Return exactly one valid JSON object. Do not use Markdown fences or add commentary."},
+                {"role": "user", "content": request.prompt},
+            ],
+            "response_format": {"type": "json_object"},
             "stream": False,
         }
         raw = json.dumps(payload).encode()
@@ -43,6 +47,11 @@ class LocalOpenAICompatibleProvider(AIProvider):
         if not choices:
             raise RuntimeError("Local AI returned no choices.")
         text = choices[0].get("message", {}).get("content", "")
+        if not isinstance(text, str) or not text.strip():
+            raise RuntimeError(
+                f"Local AI model {request.model or self.default_model!r} returned empty content. "
+                "Check the Ollama model and JSON-mode support."
+            )
         usage = data.get("usage", {})
         return AIResponse(
             str(text),

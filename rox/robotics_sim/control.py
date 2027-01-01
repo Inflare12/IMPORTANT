@@ -43,6 +43,7 @@ class Coordinator:
         self.vision = Perception(client)
         self.controller = RobotController(SimSink(client), SafetySupervisor(joint_limits()))
         self.last_grasp_position = None
+        self.object_held = False
         self.avoidance_attempts = 0
         if execute:
             self.controller.safety.arm(operator_confirmed=True)
@@ -59,16 +60,33 @@ class Coordinator:
         return min(detections, key=lambda d: (d.camera != "middle", d.uncertainty_m))
 
     def run(self, task: str, timeout: float = 25) -> dict:
-        if task not in ("inspect", "scene", "navigate", "pick", "place"):
+        if task not in ("cameras", "inspect", "scene", "navigate", "pick", "place"):
             raise ValueError("Unsupported task.")
         deadline = time.monotonic() + timeout
         self.avoidance_attempts = 0
         try:
+            if task == "cameras":
+                cameras = []
+                for camera in ("top", "middle", "lower"):
+                    frame = self.client.request("frame", camera=camera)
+                    cameras.append({"name": camera, "connected": frame.get("camera") == camera,
+                                    "frame_received": bool(frame.get("png")),
+                                    "resolution": [frame.get("width"), frame.get("height")]})
+                return {"success": all(item["connected"] and item["frame_received"] for item in cameras),
+                        "cameras": cameras,
+                        "reason": "Camera feeds queried directly from the simulator."}
             if task == "scene":
                 objects = self.vision.semantic_scene()
                 return {"success": True, "objects": objects,
                         "reason": f"Semantic detection completed with {len(objects)} observations."}
-            if task in ("pick", "place"):
+            if task == "place":
+                if not self.object_held or self.last_grasp_position is None:
+                    return {"success": False,
+                            "reason": "No verified held block in this session. Pick up the block first."}
+                return self._place(deadline)
+            if task == "pick" and self.object_held:
+                return {"success": False, "reason": "ROX is already holding the verified block."}
+            if task == "pick":
                 parked = {"lower_yaw": -.65, "lower_shoulder": -.65,
                           "lower_elbow": 1.2, "lower_wrist": -.55,
                           "lower_grip1": -.8, "lower_grip2": .8}
@@ -99,8 +117,6 @@ class Coordinator:
                     grasp = self.client.request("ik", arm="lower", target=p.tolist())["joints"]
                     if ik and grasp and -1.08 < p[0] < -0.85 and abs(p[2]+0.292) < .12:
                         result = self._pick(p, ik, deadline)
-                        if task == "place" and result.get("success"):
-                            return self._place(deadline)
                         return result
                 bearing = float(np.arctan2(p[2] + (0.292 if task in ("pick", "place") else 0), max(0.3, -p[0])))
                 yaw = float(np.clip(bearing * 0.8, -.2, .2))
@@ -196,6 +212,7 @@ class Coordinator:
         visible = self.vision.visible()
         lift_check = self.client.request("verify_lift")
         success = contact and visible and lift_check["lifted"]
+        self.object_held = bool(success)
         return {"success": bool(success), "height_m": lift_check["height_m"],
                 "reason": "Lift height, contact and visual presence verified." if success
                 else "Lift height, contact or visual confirmation missing."}
@@ -224,5 +241,8 @@ class Coordinator:
         state = self.client.request("state")
         placed = self.client.request("verify_place", target=goal.tolist())["placed"]
         success = placed and "RedBlock" not in state["contacts"]["lower"] and self.vision.visible()
+        if success:
+            self.object_held = False
+            self.last_grasp_position = None
         return {"success": bool(success), "reason": "Placement and release verified." if success
                 else "Placement or release could not be verified."}
