@@ -92,3 +92,11 @@ A learned task is accepted only when:
 ## Immediate next engineering milestone
 
 Build the shared observation/action contract and parity tests first. Then run a small, reproducible PPO curriculum in Godot and evaluate it on held-out randomized scenes. Only after that should the ordinary assistant route supported motion tasks through a learned policy. Until a checkpoint passes those tests, the current deterministic controller must be labelled **baseline/debug mode**, not autonomous intelligence.
+
+## Runtime routing correction (2027-01-01)
+
+- The language planner now routes from the current user request without injecting old task-result memories into the classification prompt. Historical failures must not be repeated as if they were the result of a new request.
+- The planner prompt explicitly distinguishes object-manipulation intent (pick) from observation-only intent (inspect) across natural paraphrases. This improves language routing; it is not learned motor control.
+- Conversation responses are labelled separately from physical task results, so a conversational reply cannot be mistaken for a successful robot action.
+- Shutdown now reports a failed simulator-stop acknowledgement without replacing the original task result with a second traceback. A warning still means stop could not be confirmed.
+- The normal assistant path still uses the deterministic controller in `control.py`. No claim of learned autonomous pickup is made until a trained policy is connected and passes held-out evaluation.
