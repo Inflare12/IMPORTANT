@@ -20,6 +20,8 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
 from stable_baselines3.common.vec_env import VecMonitor
 
+from .evaluation import held_out_seeds
+
 
 class RoxVecEnv(StableBaselinesGodotEnv):
     def __init__(self, godot: str, count: int, seed: int, task: str, port: int,
@@ -106,6 +108,7 @@ def main():
     parser.add_argument("--evaluate", type=Path)
     parser.add_argument("--resume", type=Path, help="Initialize training from a compatible PPO checkpoint")
     parser.add_argument("--episodes", type=int, default=5)
+    parser.add_argument("--evaluation-seed", type=int, help="Held-out seed range start; must not overlap training seeds.")
     parser.add_argument("--focused", action="store_true", help="Restrict actions to joints used by this task")
     parser.add_argument("--shaped", action="store_true", help="Add height and pinch rewards for lift tasks")
     args = parser.parse_args()
@@ -130,11 +133,28 @@ def main():
                 parser.error("Checkpoint task does not match --task.")
             args.focused = bool(config["focused"])
             args.shaped = bool(config.get("shaped", False))
+    evaluation_seed_values = None
+    env_seed = args.seed
+    if args.evaluate:
+        source_config = json.loads((args.evaluate.parent / "run_config.json").read_text(encoding="utf-8"))
+        evaluation_seed = (args.evaluation_seed if args.evaluation_seed is not None
+                           else source_config["seed"] + source_config["environments"] + 1000)
+        try:
+            evaluation_seed_values = held_out_seeds(
+                int(source_config["seed"]), int(source_config["environments"]),
+                evaluation_seed, args.count
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
+        env_seed = evaluation_seed
+    elif args.evaluation_seed is not None:
+        parser.error("--evaluation-seed is only valid with --evaluate.")
     args.output.mkdir(parents=True, exist_ok=False)
     (args.output / "run_config.json").write_text(json.dumps({"task": args.task,
         "focused": args.focused, "shaped": args.shaped, "seed": args.seed, "environments": args.count,
+        "evaluation_seeds": evaluation_seed_values,
         "resumed_from": str(args.resume) if args.resume else None}, indent=2), encoding="utf-8")
-    env = VecMonitor(RoxVecEnv(args.godot, args.count, args.seed, args.task, args.port, args.focused, args.shaped))
+    env = VecMonitor(RoxVecEnv(args.godot, args.count, env_seed, args.task, args.port, args.focused, args.shaped))
     try:
         if args.evaluate:
             model = PPO.load(args.evaluate, env=env)
@@ -153,7 +173,7 @@ def main():
                             successes += int(env.venv.envs[i].call("get_success")[0])
                         returns[i] = 0
             (args.output / "evaluation.json").write_text(json.dumps({
-                "task": args.task, "seed": args.seed, "returns": completed[:args.episodes],
+                "task": args.task, "seed": env_seed, "evaluation_seeds": evaluation_seed_values, "returns": completed[:args.episodes],
                 "mean_return": float(np.mean(completed[:args.episodes])),
                 "successes": successes, "episodes": args.episodes,
             }, indent=2), encoding="utf-8")
