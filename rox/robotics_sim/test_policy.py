@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from .control import Coordinator, joint_limits
-from .policy import bounded_target, chassis_local_target, verified_pinch
+from .policy import (OBSERVATION_JOINT_ORDER, bounded_target, build_policy_observation,\n                     chassis_local_target, verified_pinch)
 
 
 def test_float32_actions_stay_inside_joint_limits():
@@ -58,3 +58,30 @@ def test_grasp_success_requires_both_finger_contacts():
 ])
 def test_grasp_rejects_one_sided_or_missing_contact(contacts):
     assert not verified_pinch({"finger_contacts": {"lower": contacts}})
+
+
+
+def _valid_policy_state():
+    return {
+        "effectors": {"lower": [0.5, 0.2, -0.3]},
+        "joints": {key: 0.0 for key in OBSERVATION_JOINT_ORDER},
+    }
+
+
+def test_deployment_observation_matches_training_shape_and_order():
+    obs = build_policy_observation([2.5, 1.5, -2.5], _valid_policy_state())
+    assert obs.shape == (25,)
+    assert obs.dtype == np.float32
+    assert np.allclose(obs[:6], [0.5, 0.5, -0.5, 0.25, 0.2 / 3, -0.15])
+
+
+def test_deployment_observation_clips_values_to_training_bounds():
+    obs = build_policy_observation([100, -100, 100], _valid_policy_state())
+    assert np.all(obs[:3] == np.asarray([1, -1, 1], dtype=np.float32))
+
+
+def test_deployment_observation_rejects_non_finite_joint_state():
+    state = _valid_policy_state()
+    state["joints"]["right_yaw"] = float("nan")
+    with pytest.raises(ValueError, match="right_yaw"):
+        build_policy_observation([0, 0, 0], state)
