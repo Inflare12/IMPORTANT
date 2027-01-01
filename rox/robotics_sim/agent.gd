@@ -16,6 +16,12 @@ var heuristic := "model"
 var focused := false
 var shaped := false
 var previous_height := 0.0
+const POLICY_JOINT_ORDER := [
+	"torso",
+	"right_yaw", "right_shoulder", "right_elbow", "right_wrist", "right_grip1", "right_grip2",
+	"left_yaw", "left_shoulder", "left_elbow", "left_wrist", "left_grip1", "left_grip2",
+	"lower_yaw", "lower_shoulder", "lower_elbow", "lower_wrist", "lower_grip1", "lower_grip2"
+]
 
 func set_heuristic(value: String):
 	heuristic = value
@@ -150,9 +156,8 @@ func get_obs() -> Dictionary:
 	var tip: Vector3 = robot.chassis.to_local(robot.effectors["lower"].global_position)
 	var obs := [clamp(v.x/5,-1,1),clamp(v.y/3,-1,1),clamp(v.z/5,-1,1),
 		clamp(tip.x/2,-1,1),clamp(tip.y/3,-1,1),clamp(tip.z/2,-1,1)]
-	for key in robot.joints:
-		if not robot.joints[key].wheel:
-			obs.append(clamp(robot.angle(robot.joints[key])/1.7,-1,1))
+	for key in POLICY_JOINT_ORDER:
+		obs.append(clamp(robot.angle(robot.joints[key])/1.7,-1,1))
 	if task == "place":
 		var goal: Vector3 = robot.chassis.to_local(GOAL)
 		obs.append_array([clamp(goal.x/5,-1,1),clamp(goal.y/3,-1,1),clamp(goal.z/5,-1,1),
