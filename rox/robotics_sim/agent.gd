@@ -209,10 +209,16 @@ func set_action(action):
 				if task == "reach" and suffix in ["grip1","grip2"]:
 					active = false
 			if active:
-				joints[key] = lerpf(j.lo,j.hi,(a+1)*0.5)
+				# Policy outputs are bounded joint-velocity intents, not absolute
+				# full-range position jumps. Integrate a small setpoint increment
+				# once per policy action; the physics servo tracks that setpoint.
+				var step := 0.025 if j.get("slider", false) else 0.035
+				joints[key] = clampf(robot.targets[key] + a * step, j.lo, j.hi)
 			i += 1
-	var base_active := not focused or task in ["navigate","mobile","align"]
-	robot.command(joints, {"forward":clamp(float(values[18]),-1,1)*0.25 if base_active and (not focused or task != "align") else 0.0,
+	# Stationary manipulation tasks must not drive the mobile base. The
+	# navigation policy is the only policy allowed to command wheel motion.
+	var base_active := task in ["navigate", "mobile", "align"]
+	robot.command(joints, {"forward":clamp(float(values[18]),-1,1)*0.25 if base_active and task != "align" else 0.0,
 		"yaw":clamp(float(values[19]),-1,1)*0.25 if base_active else 0.0})
 
 func get_reward() -> float:
