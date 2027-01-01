@@ -97,3 +97,23 @@ def test_detect_prefers_lowest_uncertainty_camera_and_uses_middle_for_ties():
     top.uncertainty_m = middle.uncertainty_m
     assert coordinator.detect() is middle
 
+def test_camera_diagnostics_report_red_block_detections_per_camera():
+    from types import SimpleNamespace
+
+    class CameraClient:
+        def request(self, operation, **kwargs):
+            assert operation == "frame"
+            camera = kwargs["camera"]
+            return {"camera": camera, "png": "encoded", "width": 640, "height": 480}
+
+    coordinator = Coordinator(CameraClient())
+    coordinator.vision.observe = lambda camera: (
+        [SimpleNamespace(bbox=(10, 20, 30, 40))] if camera == "top" else []
+    )
+
+    result = coordinator.run("cameras")
+
+    assert result["success"] is True
+    assert [item["red_block_detections"] for item in result["cameras"]] == [1, 0, 0]
+    assert result["cameras"][0]["boxes"] == [[10, 20, 30, 40]]
+
