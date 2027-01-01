@@ -59,11 +59,21 @@ class Coordinator:
         return min(detections, key=lambda d: (d.camera != "middle", d.uncertainty_m))
 
     def run(self, task: str, timeout: float = 25) -> dict:
-        if task not in ("inspect", "scene", "navigate", "pick", "place"):
+        if task not in ("cameras", "inspect", "scene", "navigate", "pick", "place"):
             raise ValueError("Unsupported task.")
         deadline = time.monotonic() + timeout
         self.avoidance_attempts = 0
         try:
+            if task == "cameras":
+                cameras = []
+                for camera in ("top", "middle", "lower"):
+                    frame = self.client.request("frame", camera=camera)
+                    cameras.append({"name": camera, "connected": frame.get("camera") == camera,
+                                    "frame_received": bool(frame.get("png")),
+                                    "resolution": [frame.get("width"), frame.get("height")]})
+                return {"success": all(item["connected"] and item["frame_received"] for item in cameras),
+                        "cameras": cameras,
+                        "reason": "Camera feeds queried directly from the simulator."}
             if task == "scene":
                 objects = self.vision.semantic_scene()
                 return {"success": True, "objects": objects,
