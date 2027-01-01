@@ -157,3 +157,10 @@ arm's swept volume, gripper access through the opening, camera visibility, joint
 torque, and collisions still require live Godot simulation tests. Do not treat
 storage insertion/retrieval as working until those tests pass.
 
+### Mount-coordinate correction
+
+The lower-arm mount target is defined in ROX-root coordinates and converted to
+torso-local coordinates using the live torso transform before constructing its
+yaw link. The visual assembly offset remains in ROX-root coordinates. This avoids
+mixing a root-space mesh offset with a torso-local joint pivot.
+
