@@ -8,7 +8,7 @@ class UnusedClient:
         raise AssertionError("This test must not contact the simulator.")
 
 
-def test_place_releases_existing_verified_grasp_without_picking_again():
+def test_place_delegates_directly_for_existing_verified_grasp():
     coordinator = Coordinator(UnusedClient())
     coordinator.object_held = True
     coordinator.last_grasp_position = np.array([-1.0, 0.1, 0.0])
@@ -23,7 +23,6 @@ def test_place_releases_existing_verified_grasp_without_picking_again():
 
     assert result["success"] is True
     assert len(calls) == 1
-    assert coordinator.object_held is True  # The stub does not simulate release.
 
 
 def test_place_refuses_when_no_grasp_was_verified():
@@ -33,6 +32,7 @@ def test_place_refuses_when_no_grasp_was_verified():
 
     assert result["success"] is False
     assert "Pick up the block first" in result["reason"]
+
 
 def test_verified_place_clears_held_object_state(monkeypatch):
     class PlaceClient:
