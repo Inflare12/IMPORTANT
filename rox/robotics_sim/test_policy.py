@@ -2,7 +2,8 @@ import numpy as np
 import pytest
 
 from .control import Coordinator, joint_limits
-from .policy import (OBSERVATION_JOINT_ORDER, bounded_target, build_policy_observation,\n                     chassis_local_target, verified_pinch)
+from .policy import (OBSERVATION_JOINT_ORDER, bounded_target, build_policy_observation,
+                     chassis_local_target, verified_pinch)
 
 
 def test_float32_actions_stay_inside_joint_limits():
