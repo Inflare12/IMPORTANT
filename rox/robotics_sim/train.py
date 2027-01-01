@@ -210,6 +210,33 @@ def main():
                 expected_shape = smoke_model.observation_space.spaces[key].shape
                 if np.asarray(next_obs[key]).shape != (args.count, *expected_shape):
                     parser.error(f"SB3 camera tensor changed shape after a real environment step: {key}.")
+            # Send deliberately different actions to every environment and verify
+            # each ROX produces its own measurable proprioceptive response.
+            probe_baseline = smoke_model.env.reset()
+            probe_actions = np.zeros((args.count, 20), dtype=np.float32)
+            for index in range(args.count):
+                probe_actions[index, 0] = 0.25 + 0.1 * index
+                probe_actions[index, 1] = -0.2 - 0.05 * index
+            if args.count > 1 and len({tuple(row.tolist()) for row in probe_actions}) != args.count:
+                parser.error("Independence probe did not generate unique actions per ROX.")
+            for _ in range(8):
+                probe_obs, _, _, _ = smoke_model.env.step(probe_actions)
+            before_state = np.asarray(probe_baseline["obs"], dtype=np.float32)
+            after_state = np.asarray(probe_obs["obs"], dtype=np.float32)
+            joint_deltas = np.linalg.norm(after_state - before_state, axis=1)
+            if not np.isfinite(joint_deltas).all() or np.any(joint_deltas < 1e-5):
+                parser.error(f"At least one ROX did not respond to its individual action: {joint_deltas.tolist()}.")
+            unique_deltas = len(set(np.round(joint_deltas, 5).tolist()))
+            if args.count > 1 and unique_deltas < 2:
+                parser.error("Per-agent action probe produced indistinguishable state changes.")
+            camera_report["independent_action_probe"] = {
+                "status": "passed",
+                "agents": args.count,
+                "responsive_agents": int(np.count_nonzero(joint_deltas >= 1e-5)),
+                "unique_action_rows": len({tuple(row.tolist()) for row in probe_actions}),
+                "unique_state_delta_count": unique_deltas,
+                "joint_state_deltas": [float(value) for value in joint_deltas],
+            }
             camera_report["sb3_policy_forward_pass"] = {
                 "status": "passed",
                 "action_shape": list(policy_action.shape),
