@@ -56,7 +56,7 @@ def audit_training_sources(root: Path) -> ReadinessReport:
             smoke = json.loads(smoke_path.read_text(encoding="utf-8"))
             cameras = smoke["camera_observations"]
             expected = {"top_vision2d", "middle_vision2d", "lower_vision2d"}
-            if smoke.get("status") != "passed" or set(cameras) != expected:
+            if smoke.get("status") != "passed" or set(cameras) != expected | {"sb3_policy_forward_pass"}:
                 raise ValueError("missing successful camera evidence")
             for name in expected:
                 item = cameras[name]
