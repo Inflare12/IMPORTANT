@@ -127,12 +127,13 @@ def main():
             parser.error("Resume with the same control mode as the source checkpoint.")
     if args.evaluate:
         config_path = args.evaluate.parent / "run_config.json"
-        if config_path.exists():
-            config = json.loads(config_path.read_text(encoding="utf-8"))
-            if config["task"] != args.task:
-                parser.error("Checkpoint task does not match --task.")
-            args.focused = bool(config["focused"])
-            args.shaped = bool(config.get("shaped", False))
+        if not config_path.exists():
+            parser.error("Held-out evaluation requires the checkpoint's run_config.json.")
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        if config["task"] != args.task:
+            parser.error("Checkpoint task does not match --task.")
+        args.focused = bool(config["focused"])
+        args.shaped = bool(config.get("shaped", False))
     evaluation_seed_values = None
     env_seed = args.seed
     if args.evaluate:
