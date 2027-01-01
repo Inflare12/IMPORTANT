@@ -124,15 +124,38 @@ def run_policy(coordinator, checkpoint, task, max_steps=150):
                 },
             )
 
-            if task == "reach" and np.linalg.norm(target_local - tip_local) < 0.12:
-                return {"success": True, "reason": "Visual reaching tolerance verified."}
-            if task == "navigate" and np.linalg.norm(target_local[[0, 2]]) < 0.8:
-                return {"success": True, "reason": "Visual navigation tolerance verified."}
-            if task == "grasp" and verified_pinch(state) and np.linalg.norm(target_local - tip_local) < 0.18:
-                return {"success": True, "reason": "Both gripper fingers report block contact within grasp tolerance."}
-            if task in ("lift", "mobile") and "RedBlock" in state["contacts"]["lower"]:
+            # Verify outcomes from a fresh post-command simulator state, never
+            # from the observation that was used to choose the action.
+            verified_state = coordinator.client.request("state")
+            if task == "reach":
+                fresh_detection = coordinator.detect()
+                if fresh_detection is not None:
+                    fresh_target = chassis_local_target(
+                        fresh_detection.position, verified_state["position"], verified_state["basis"]
+                    )
+                    fresh_tip = np.asarray(verified_state["effectors"]["lower"], dtype=np.float64)
+                    if np.linalg.norm(fresh_target - fresh_tip) < 0.12:
+                        return {"success": True, "reason": "Visual reaching tolerance verified after action."}
+            if task == "navigate":
+                fresh_detection = coordinator.detect()
+                if fresh_detection is not None:
+                    fresh_target = chassis_local_target(
+                        fresh_detection.position, verified_state["position"], verified_state["basis"]
+                    )
+                    if np.linalg.norm(fresh_target[[0, 2]]) < 0.8:
+                        return {"success": True, "reason": "Visual navigation tolerance verified after action."}
+            if task == "grasp" and verified_pinch(verified_state):
+                fresh_detection = coordinator.detect()
+                if fresh_detection is not None:
+                    fresh_target = chassis_local_target(
+                        fresh_detection.position, verified_state["position"], verified_state["basis"]
+                    )
+                    fresh_tip = np.asarray(verified_state["effectors"]["lower"], dtype=np.float64)
+                    if np.linalg.norm(fresh_target - fresh_tip) < 0.18:
+                        return {"success": True, "reason": "Both fingers verify block contact after action."}
+            if task in ("lift", "mobile") and "RedBlock" in verified_state["contacts"]["lower"]:
                 if coordinator.client.request("verify_lift")["lifted"] and coordinator.vision.visible():
-                    return {"success": True, "reason": "Lift verified."}
+                    return {"success": True, "reason": "Lift verified after action."}
 
         return {"success": False, "reason": "Policy step limit reached."}
     finally:
