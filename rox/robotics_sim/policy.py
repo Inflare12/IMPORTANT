@@ -29,6 +29,35 @@ def chassis_local_target(world_position, chassis_position, chassis_basis):
     return basis_columns.T @ delta
 
 
+
+OBSERVATION_JOINT_ORDER = ["torso"] + [
+    f"{arm}_{joint}"
+    for arm in ("right", "left", "lower")
+    for joint in ("yaw", "shoulder", "elbow", "wrist", "grip1", "grip2")
+]
+
+
+def build_policy_observation(target_local, state):
+    """Build the 25-value camera-grounded deployment vector used by non-place PPO tasks."""
+    target = np.asarray(target_local, dtype=np.float64)
+    tip = np.asarray(state["effectors"]["lower"], dtype=np.float64)
+    if target.shape != (3,) or tip.shape != (3,):
+        raise ValueError("Target and lower-effector positions must be 3D vectors.")
+    if not np.all(np.isfinite(target)) or not np.all(np.isfinite(tip)):
+        raise ValueError("Policy position observations must be finite.")
+    values = [*np.clip(target / [5, 3, 5], -1, 1),
+              *np.clip(tip / [2, 3, 2], -1, 1)]
+    for key in OBSERVATION_JOINT_ORDER:
+        value = float(state["joints"][key])
+        if not np.isfinite(value):
+            raise ValueError(f"Joint observation {key} is non-finite.")
+        values.append(float(np.clip(value / 1.7, -1, 1)))
+    observation = np.asarray(values, dtype=np.float32)
+    if observation.shape != (25,):
+        raise ValueError(f"Deployment observation contract requires 25 values, got {observation.shape}.")
+    return observation
+
+
 def verified_pinch(state):
     """Require contact at both independently monitored gripper fingers."""
     contacts = state.get("finger_contacts", {}).get("lower", [])
@@ -47,12 +76,6 @@ def run_policy(coordinator, checkpoint, task, max_steps=150):
             raise ValueError("Checkpoint task does not match the requested policy task.")
         focused = bool(config["focused"])
 
-    # This order mirrors agent.gd:get_obs(), not the action order.
-    observation_joint_order = ["torso"] + [
-        f"{arm}_{joint}"
-        for arm in ("right", "left", "lower")
-        for joint in ("yaw", "shoulder", "elbow", "wrist", "grip1", "grip2")
-    ]
     limits = joint_limits()
     try:
         for _ in range(max_steps):
@@ -65,22 +88,15 @@ def run_policy(coordinator, checkpoint, task, max_steps=150):
                 detection.position, state["position"], state["basis"]
             )
             tip_local = np.asarray(state["effectors"]["lower"], dtype=np.float64)
-            obs = [
-                *np.clip(target_local / [5, 3, 5], -1, 1),
-                *np.clip(tip_local / [2, 3, 2], -1, 1),
-            ]
-            obs.extend(
-                np.clip(state["joints"][key] / 1.7, -1, 1)
-                for key in observation_joint_order
-            )
+            obs = build_policy_observation(target_local, state)
             expected_shape = model.observation_space["obs"].shape
-            if expected_shape != (len(obs),):
+            if expected_shape != obs.shape:
                 raise ValueError(
-                    f"Checkpoint expects observation shape {expected_shape}, got {(len(obs),)}."
+                    f"Checkpoint expects observation shape {expected_shape}, got {obs.shape}. "
+                    "Place checkpoints use a different 29-value contract and are not supported "
+                    "by this camera-grounded runtime."
                 )
-            action, _ = model.predict(
-                {"obs": np.asarray(obs, dtype=np.float32)}, deterministic=True
-            )
+            action, _ = model.predict({"obs": obs}, deterministic=True)
             action = np.clip(np.asarray(action).reshape(-1), -1, 1)
             if action.size != 20:
                 raise ValueError("Checkpoint has an incompatible action space.")
