@@ -77,3 +77,8 @@ The learned runtime now accepts a `grasp` task only when both independently moni
 ### Deployment observation contract
 
 The non-placement learned runtime now builds its observation through one validated function: 3 normalized target coordinates, 3 normalized lower-effector coordinates, then 19 normalized joint values in the same order as `agent.gd:get_obs()` (torso, right arm, left arm, lower arm). The runtime rejects non-finite state and checkpoint shape mismatches. Regression tests cover ordering/shape, clipping and invalid joint values. The Godot `place` training task adds four goal/state values (29 total), while the current camera-grounded runtime remains a 25-value contract and explicitly rejects that checkpoint rather than silently feeding an incompatible vector. Learned placement therefore remains unsupported in deployment.
+
+
+### Post-action verification correction
+
+Learned-policy success checks now request a fresh simulator state after each action. Reach and navigation additionally re-detect the target and recompute its chassis-frame position before checking tolerance; grasp checks fresh two-finger contact and a fresh target/effector distance; lift checks fresh contact, lift verification and visual presence. This removes success decisions based solely on the pre-action observation. It does not resolve the larger privileged-training versus camera-deployment gap, and no performance claim is made.
