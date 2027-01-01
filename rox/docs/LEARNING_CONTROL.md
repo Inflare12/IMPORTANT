@@ -100,3 +100,72 @@ Build the shared observation/action contract and parity tests first. Then run a 
 - Conversation responses are labelled separately from physical task results, so a conversational reply cannot be mistaken for a successful robot action.
 - Shutdown now reports a failed simulator-stop acknowledgement without replacing the original task result with a second traceback. A warning still means stop could not be confirmed.
 - The normal assistant path still uses the deterministic controller in `control.py`. No claim of learned autonomous pickup is made until a trained policy is connected and passes held-out evaluation.
+
+
+## Learned-policy execution guardrails (2027-01-01)
+
+- The PPO runner no longer drives the base with a hand-written staging trajectory before a focused reach/grasp/lift policy. If the target is outside that checkpoint's training region, execution stops without repositioning.
+- Checkpoint observation and action dimensions are checked before motion. The supported deployment contract is 25 observations and 20 continuous actions.
+- `place` training currently adds four goal/progress features (29 observations). Its checkpoint is rejected by deployment until the goal-aware observation is implemented and parity-tested. It must not fail later through an opaque model shape error.
+- These checks do not make ROX autonomous or establish policy quality. A checkpoint still needs actual training, held-out evaluation, and a documented success rate before being called capable.
+
+## Coordinate-frame contract
+
+PPO training receives both the target and lower-effector positions in the chassis
+coordinate frame. Camera perception returns target positions in world coordinates.
+Before inference, the policy runner now asks the simulator to convert each
+camera-derived target with the current chassis transform. The resulting local
+target and the local effector position are then assembled into the 25-value
+observation. Do not pass a world-space camera position directly to
+`build_observation`.
+
+The simulator exposes this conversion as the `world_to_chassis` request. Invalid
+or non-finite positions are rejected. This keeps the training and deployment
+observation frames aligned while allowing the chassis and upper module to move.
+
+## Mechanical redesign constraint
+
+The lower manipulator is intended to mount on the side of the capsule, immediately
+above the storage opening, with its mounting base outside the storage volume and
+its working envelope able to reach into the compartment. The upper capsule module
+must rotate through a full 360-degree range relative to the wheeled chassis.
+Preserve the existing `rox.tscn` source meshes and scene hierarchy while changing
+the articulated physics reconstruction; validate joint clearance, camera view,
+storage access, and collision behavior before treating the redesign as complete.
+
+## Capsule rotation implementation
+
+The articulated simulator now gives the capsule-to-chassis hinge an unrestricted
+physical rotation instead of the previous +/-1.2 radian hinge limit. The command
+interface still accepts a bounded orientation target in the range [-PI, PI], while
+the hinge itself is not stopped at that range boundary. This provides access to
+every heading without changing the source scene meshes. The side-mounted lower
+arm remains a separate geometry-and-clearance change; it must be tested against
+the storage opening before being considered complete.
+
+## Lower-arm mounting update
+
+The articulated reconstruction now mounts the lower arm to the capsule body at
+`(-0.53, 0.70, -0.20)`, on the lower front-side edge above the storage opening.
+Its yaw joint can turn through the full heading range so the arm can orient toward
+the opening and work into the storage compartment. The existing lower-arm meshes
+and camera pose are translated together at reconstruction time; `rox.tscn` is
+not edited or replaced.
+
+This is an initial kinematic placement, not a validated mechanical result. The
+arm's swept volume, gripper access through the opening, camera visibility, joint
+torque, and collisions still require live Godot simulation tests. Do not treat
+storage insertion/retrieval as working until those tests pass.
+
+### Mount-coordinate correction
+
+The lower-arm mount target is defined in ROX-root coordinates and converted to
+torso-local coordinates using the live torso transform before constructing its
+yaw link. The visual assembly offset remains in ROX-root coordinates. This avoids
+mixing a root-space mesh offset with a torso-local joint pivot.
+
+
+
+### Lower-arm pivot coordinate contract
+
+The lower-arm mount constant is in ROX-root coordinates. `make_arm()` creates its link rigid bodies and hinge nodes directly under the ROX root, so its `pivot` argument must remain in ROX-root coordinates even though the arm's parent rigid body is the torso. Converting the pivot to torso-local coordinates would shift the physical pivot because the generated bodies are not children of the torso. The preserved source meshes are translated by the same root-space offset. The Godot FK/IK integration test is the runtime check for this contract.

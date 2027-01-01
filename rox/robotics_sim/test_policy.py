@@ -49,3 +49,86 @@ def test_python_policy_joint_order_matches_godot_training_order():
     block = source.split("const POLICY_JOINT_ORDER := [", 1)[1].split("]", 1)[0]
     godot_order = tuple(re.findall(r'"([a-z0-9_]+)"', block))
     assert godot_order == POLICY_JOINT_ORDER
+
+
+
+def test_policy_contract_rejects_place_until_goal_features_are_deployed():
+    import pytest
+    from .policy import validate_policy_contract
+
+    with pytest.raises(ValueError, match="29-value goal-aware observation"):
+        validate_policy_contract("place", (29,), (20,))
+
+
+def test_policy_contract_rejects_incompatible_checkpoint_shapes():
+    import pytest
+    from .policy import validate_policy_contract
+
+    with pytest.raises(ValueError, match="25-value deployment contract"):
+        validate_policy_contract("reach", (29,), (20,))
+    with pytest.raises(ValueError, match="20-value deployment contract"):
+        validate_policy_contract("reach", (25,), (18,))
+
+
+def test_policy_contract_accepts_supported_checkpoint_shapes():
+    from .policy import validate_policy_contract
+
+    validate_policy_contract("reach", (25,), (20,))
+
+
+def test_policy_target_is_converted_from_world_to_chassis_frame():
+    from .policy import target_in_chassis_frame
+
+    class FakeClient:
+        def __init__(self):
+            self.requested = None
+
+        def request(self, op, **fields):
+            self.requested = (op, fields)
+            return {"position": [0.25, 0.5, -0.75]}
+
+    client = FakeClient()
+    local = target_in_chassis_frame(client, [4.0, 1.0, -2.0])
+    assert client.requested == (
+        "world_to_chassis",
+        {"position": [4.0, 1.0, -2.0]},
+    )
+    np.testing.assert_allclose(local, [0.25, 0.5, -0.75])
+
+
+def test_policy_target_rejects_invalid_frame_conversion():
+    import pytest
+    from .policy import target_in_chassis_frame
+
+    class InvalidClient:
+        def request(self, op, **fields):
+            return {"position": [0.0, float("nan"), 0.0]}
+
+    with pytest.raises(ValueError, match="invalid chassis-frame"):
+        target_in_chassis_frame(InvalidClient(), [1.0, 2.0, 3.0])
+
+def test_capsule_joint_allows_full_turn_rotation_without_hinge_limit():
+    from pathlib import Path
+
+    source = Path(__file__).with_name("robot.gd").read_text(encoding="utf-8")
+    assert 'connect_joint("torso", chassis, torso, Vector3(0,0.5,0), Vector3.UP, -PI, PI, false, false)' in source
+    assert "use_limit and not wheel" in source
+    assert 'const MODEL = preload("res://Robot/rox.tscn")' in source
+
+def test_lower_arm_mount_is_on_capsule_above_storage_and_keeps_source_scene():
+    from pathlib import Path
+
+    robot_source = Path(__file__).with_name("robot.gd").read_text(encoding="utf-8")
+    scene_source = Path(__file__).parents[1] / "Robot" / "rox.tscn"
+    scene_text = scene_source.read_text(encoding="utf-8")
+
+    assert "const LOWER_ARM_MOUNT_ROOT := Vector3(-0.53,0.70,-0.20)" in robot_source
+    assert "make_arm(\"lower\", torso," in robot_source
+    assert "LOWER_ARM_MOUNT_ROOT, 0.4)" in robot_source
+    assert "torso.to_local(global_transform * LOWER_ARM_MOUNT_ROOT)" not in robot_source
+    assert 'attach(torso, "Robot/Chasis/LowerArmBase/MeshInstance3D")' in robot_source
+    assert 'make_arm("lower", torso,' in robot_source
+    assert "var yaw_limit := PI if id == \"lower\" else 0.7" in robot_source
+    assert 'parent="Robot/Chasis/LowerArmBase/UpperArm"' in scene_text
+    assert 'name="LowerArmBase"' in scene_text
+

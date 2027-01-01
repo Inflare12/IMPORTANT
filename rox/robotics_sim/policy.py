@@ -33,9 +33,31 @@ def build_observation(target_position, effector_position, joints):
     return obs
 
 
+def target_in_chassis_frame(client, target_world_position):
+    """Convert a camera-derived world point into the chassis frame used by PPO."""
+    world = np.asarray(target_world_position, dtype=np.float32)
+    if world.shape != (3,) or not np.isfinite(world).all():
+        raise ValueError("Policy target position must be a finite 3D world-space vector.")
+    response = client.request("world_to_chassis", position=world.tolist())
+    local = np.asarray(response.get("position"), dtype=np.float32)
+    if local.shape != (3,) or not np.isfinite(local).all():
+        raise ValueError("Simulator returned an invalid chassis-frame target position.")
+    return local
+
+
 def bounded_target(limit, action):
     value = limit.minimum + (float(action)+1.0)*0.5*(limit.maximum-limit.minimum)
     return max(limit.minimum, min(limit.maximum, value))
+
+
+def validate_policy_contract(task, observation_shape, action_shape):
+    """Reject checkpoints whose observation/action contract is not implemented."""
+    if task == "place":
+        raise ValueError("Place policies need the 29-value goal-aware observation; deployment currently supports only the 25-value contract.")
+    if tuple(observation_shape) != (25,):
+        raise ValueError(f"Checkpoint observation shape {observation_shape} does not match the 25-value deployment contract.")
+    if tuple(action_shape) != (20,):
+        raise ValueError(f"Checkpoint action shape {action_shape} does not match the 20-value deployment contract.")
 
 
 def run_policy(coordinator, checkpoint, task, max_steps=150):
@@ -48,33 +70,25 @@ def run_policy(coordinator, checkpoint, task, max_steps=150):
         if config["task"] != task:
             raise ValueError("Checkpoint task does not match the requested policy task.")
         focused = config["focused"]
+    observation_space = model.observation_space
+    if hasattr(observation_space, "spaces"):
+        observation_space = observation_space.spaces["obs"]
+    validate_policy_contract(task, observation_space.shape, model.action_space.shape)
     limits = joint_limits()
     try:
-        if focused and task in ("reach", "grasp", "lift"):
-            # Match the visual target range used by the training episodes.
-            for _ in range(60):
-                detection = coordinator.detect()
-                if detection is None:
-                    return {"success": False, "reason": "Target lost while staging the policy."}
-                p = detection.position
-                if -1.18 <= p[0] <= -.92 and -.5 <= p[2] <= -.1:
-                    coordinator.send(base={"forward": 0., "yaw": 0.})
-                    time.sleep(.5)
-                    break
-                bearing = float(np.arctan2(p[2]+.292, max(.3, -p[0])))
-                reply = coordinator.send(base={"forward": .12 if abs(bearing) < .18 else 0.,
-                                                "yaw": float(np.clip(.8*bearing, -.2, .2))})
-                if reply.get("base_blocked"):
-                    return {"success": False, "reason": "Policy staging path blocked."}
-                time.sleep(.12)
-            else:
-                return {"success": False, "reason": "Policy staging timed out."}
         for _ in range(max_steps):
             detection = coordinator.detect()
             if detection is None:
                 return {"success": False, "reason": "Policy stopped after losing the target."}
+            p = target_in_chassis_frame(coordinator.client, detection.position)
+            if focused and task in ("reach", "grasp", "lift"):
+                # Focused policies were trained only in this target region. Refuse
+                # out-of-distribution starts instead of moving with a hand-coded
+                # staging trajectory before pretending the policy is autonomous.
+                if not (-1.18 <= p[0] <= -.92 and -.5 <= p[2] <= -.1):
+                    return {"success": False,
+                            "reason": "Target is outside this focused checkpoint's training region; no scripted repositioning was attempted."}
             state = coordinator.client.request("state")
-            p = detection.position
             tip = state["effectors"]["lower"]
             obs = build_observation(p, tip, state["joints"])
             action, _ = model.predict({"obs": obs}, deterministic=True)
