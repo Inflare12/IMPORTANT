@@ -58,3 +58,14 @@ def test_verified_place_clears_held_object_state(monkeypatch):
     assert result["success"] is True
     assert coordinator.object_held is False
     assert coordinator.last_grasp_position is None
+
+
+def test_navigation_refuses_to_move_chassis_while_holding_block():
+    coordinator = Coordinator(UnusedClient())
+    coordinator.object_held = True
+    coordinator.last_grasp_position = np.array([-1.0, 0.1, 0.0])
+
+    result = coordinator.run("navigate")
+
+    assert result["success"] is False
+    assert "chassis-relative" in result["reason"]
