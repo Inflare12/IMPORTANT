@@ -70,9 +70,12 @@ class Coordinator:
                 cameras = []
                 for camera in ("top", "middle", "lower"):
                     frame = self.client.request("frame", camera=camera)
+                    detections = self.vision.observe(camera)
                     cameras.append({"name": camera, "connected": frame.get("camera") == camera,
                                     "frame_received": bool(frame.get("png")),
-                                    "resolution": [frame.get("width"), frame.get("height")]})
+                                    "resolution": [frame.get("width"), frame.get("height")],
+                                    "red_block_detections": len(detections),
+                                    "boxes": [list(d.bbox) for d in detections]})
                 return {"success": all(item["connected"] and item["frame_received"] for item in cameras),
                         "cameras": cameras,
                         "reason": "Camera feeds queried directly from the simulator."}
