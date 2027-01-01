@@ -107,3 +107,11 @@ def test_policy_target_rejects_invalid_frame_conversion():
     with pytest.raises(ValueError, match="invalid chassis-frame"):
         target_in_chassis_frame(InvalidClient(), [1.0, 2.0, 3.0])
 
+def test_capsule_joint_allows_full_turn_rotation_without_hinge_limit():
+    from pathlib import Path
+
+    source = Path(__file__).with_name("robot.gd").read_text(encoding="utf-8")
+    assert 'connect_joint("torso", chassis, torso, Vector3(0,0.5,0), Vector3.UP, -PI, PI, false, false)' in source
+    assert "use_limit and not wheel" in source
+    assert 'const MODEL = preload("res://Robot/rox.tscn")' in source
+
