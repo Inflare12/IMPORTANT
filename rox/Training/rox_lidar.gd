@@ -21,6 +21,9 @@ var _skip_next_physics_scan := false
 func _ready() -> void:
 	_visual = MeshInstance3D.new()
 	_visual.name = "LiDARScanVisualization"
+	# Human-visible debug rays use layer 20. Robot cameras are restricted to layer 1.
+	# This keeps LiDAR graphics out of RGB frames and prevents false YOLO objects.
+	_visual.set_layer_mask_value(20, true)
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.albedo_color = Color(0.15, 0.9, 0.55, 0.8)

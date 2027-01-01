@@ -6,7 +6,9 @@ on:
       - "rox/**"
       - ".github/workflows/rox-ci.yml"
   push:
-    branches: [main]
+    branches:
+      - main
+      - feat/rox-rebuild-parallel-training
     paths:
       - "rox/**"
       - ".github/workflows/rox-ci.yml"

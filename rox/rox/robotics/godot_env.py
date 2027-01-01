@@ -61,6 +61,7 @@ class GodotReachEnv(gym.Env):
         startup_timeout_s: float = 20.0,
         render_mode: str | None = None,
         dataset_root: Path | None = None,
+        default_reset_options: dict[str, Any] | None = None,
     ) -> None:
         super().__init__()
         self.source_project = Path(project_path).expanduser().resolve()
@@ -73,6 +74,7 @@ class GodotReachEnv(gym.Env):
         self.startup_timeout_s = startup_timeout_s
         self.render_mode = render_mode
         self.dataset_root = Path(dataset_root).expanduser().resolve() if dataset_root is not None else None
+        self.default_reset_options = dict(default_reset_options or {})
         self._recorder = None
         self._last_observation: np.ndarray | None = None
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(18,), dtype=np.float32)
@@ -422,7 +424,8 @@ class GodotReachEnv(gym.Env):
         super().reset(seed=seed)
         if self._recorder is not None and self._recorder.episode_id is not None:
             self._recorder.finish(outcome="aborted")
-        reset_options = dict(options or {})
+        reset_options = dict(self.default_reset_options)
+        reset_options.update(options or {})
         if seed is not None:
             reset_options["seed"] = int(seed)
         payload = self._request("reset", reset_options)
