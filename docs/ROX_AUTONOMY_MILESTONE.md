@@ -67,3 +67,8 @@ held-out evaluation artifacts exist.
 ## Latest implementation update
 
 The assistant executor now fails closed for `navigate`, `pick`, and `place`: it refuses to invoke the legacy scripted coordinator path and makes no simulator command. `inspect` and `scene` remain available as observation-only tasks. This is an intentional safety gate, not a claim of increased autonomy. The learned-policy CLI remains separate; it still requires compatible trained checkpoints and measured evaluation before deployment. The new fail-closed regression tests have been added but must be run in the project environment before their result can be claimed.
+
+
+### Grasp verification correction
+
+The learned runtime now accepts a `grasp` task only when both independently monitored lower-gripper fingers report contact with the block and the visual target-to-effector distance is within 0.18 m. One-finger contact is not treated as a successful grasp. Regression tests cover one-sided, missing, and non-block contact. These tests are committed but have not yet been executed in the Godot/Python project environment.
