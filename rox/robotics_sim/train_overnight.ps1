@@ -4,7 +4,7 @@ param(
     [ValidateSet("reach", "grasp", "lift", "coordinate", "align", "navigate", "mobile")]
     [string]$Task = "reach",
     [ValidateRange(1, 8)]
-    [int]$Count = 1,
+    [int]$Count = 4,
     [ValidateRange(1, 100000000)]
     [int]$Steps = 50000,
     [ValidateRange(0, 2147483000)]
