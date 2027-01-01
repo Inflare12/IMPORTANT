@@ -16,6 +16,7 @@ The current runtime is a hybrid prototype, not yet a learning-driven robot:
 - The ordinary text/voice path does not invoke the PPO policy.
 - `agent.gd` trains PPO with simulator-state observations (target and effector positions, joint state, and simulator feedback). This is privileged simulation training, not camera-only end-to-end learning.
 - The policy runner reconstructs a similarly shaped observation from camera-based target estimates and robot state. This is a useful first sim-to-deployment bridge, but it needs explicit observation-parity tests and evaluation under perception noise.
+- The primary red-block detector in `perception.py` is HSV colour segmentation plus connected components, not a learned vision model. The separate YOLO semantic-scene path does not currently replace the primary motion detector.
 - Policies are task-specific. A successful reach/grasp/lift checkpoint is not automatically a general mobile-manipulation policy.
 - The current repository listing does not establish that a trained checkpoint is available. A policy implementation is not evidence of a trained or capable policy.
 
