@@ -174,10 +174,41 @@ class Planner:
                 raise ValueError("The model returned an invalid reply.")
         elif plan["task"] == "sequence":
             steps = plan.get("steps")
-            if (set(plan) != {"task", "steps"} or not isinstance(steps, list)
-                    or not 1 <= len(steps) <= 4 or any(
-                        not isinstance(step, str) or step not in TASKS for step in steps)):
-                raise ValueError("The model returned an invalid sequence.")
+            if isinstance(steps, str):
+                steps = [part.strip() for part in steps.replace(" then ", ",").split(",") if part.strip()]
+            if isinstance(steps, list):
+                normalized = []
+                aliases = {"camera": "cameras", "camera_info": "cameras", "look": "inspect",
+                           "observe": "inspect", "grasp": "pick", "pickup": "pick",
+                           "pick_up": "pick", "move": "navigate", "drive": "navigate",
+                           "drop": "place"}
+                for step in steps:
+                    if isinstance(step, dict):
+                        step = step.get("task", step.get("action"))
+                    if isinstance(step, str):
+                        token = step.lower().strip().replace(" ", "_").replace("-", "_")
+                        token = aliases.get(token, token)
+                        if token in TASKS:
+                            normalized.append(token)
+                steps = normalized
+            if not isinstance(steps, list) or not 1 <= len(steps) <= 4 or set(plan) - {"task", "steps"}:
+                # Small local models often emit prose instead of a valid step list.
+                # Recover only explicit supported intents; never invent a boundary capability.
+                request = text.lower()
+                recovered = []
+                if any(word in request for word in ("pick up", "pickup", "grasp", "grab")):
+                    recovered.append("pick")
+                if not recovered and any(word in request for word in ("camera", "look", "observe")):
+                    recovered.append("cameras" if "camera" in request else "inspect")
+                if not recovered and any(word in request for word in ("where", "position", "locate")):
+                    recovered.append("inspect")
+                if recovered:
+                    steps = recovered
+                else:
+                    raise ValueError("The model returned an invalid sequence and no supported action could be recovered.")
+            if any(step not in TASKS for step in steps):
+                raise ValueError("The model returned an unsupported sequence step.")
+            plan = {"task": "sequence", "steps": steps}
         elif set(plan) != {"task"}:
             raise ValueError("The model returned unexpected task fields.")
         self.recent.append({"request": text, "plan": plan})
