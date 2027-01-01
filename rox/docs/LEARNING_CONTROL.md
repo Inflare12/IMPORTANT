@@ -108,3 +108,28 @@ Build the shared observation/action contract and parity tests first. Then run a 
 - Checkpoint observation and action dimensions are checked before motion. The supported deployment contract is 25 observations and 20 continuous actions.
 - `place` training currently adds four goal/progress features (29 observations). Its checkpoint is rejected by deployment until the goal-aware observation is implemented and parity-tested. It must not fail later through an opaque model shape error.
 - These checks do not make ROX autonomous or establish policy quality. A checkpoint still needs actual training, held-out evaluation, and a documented success rate before being called capable.
+
+## Coordinate-frame contract
+
+PPO training receives both the target and lower-effector positions in the chassis
+coordinate frame. Camera perception returns target positions in world coordinates.
+Before inference, the policy runner now asks the simulator to convert each
+camera-derived target with the current chassis transform. The resulting local
+target and the local effector position are then assembled into the 25-value
+observation. Do not pass a world-space camera position directly to
+`build_observation`.
+
+The simulator exposes this conversion as the `world_to_chassis` request. Invalid
+or non-finite positions are rejected. This keeps the training and deployment
+observation frames aligned while allowing the chassis and upper module to move.
+
+## Mechanical redesign constraint
+
+The lower manipulator is intended to mount on the side of the capsule, immediately
+above the storage opening, with its mounting base outside the storage volume and
+its working envelope able to reach into the compartment. The upper capsule module
+must rotate through a full 360-degree range relative to the wheeled chassis.
+Preserve the existing `rox.tscn` source meshes and scene hierarchy while changing
+the articulated physics reconstruction; validate joint clearance, camera view,
+storage access, and collision behavior before treating the redesign as complete.
+
