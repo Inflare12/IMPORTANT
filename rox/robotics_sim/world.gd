@@ -30,7 +30,7 @@ func _ready():
 		if arg.begins_with("--env_seed="):
 			seed_value = int(arg.get_slice("=", 1))
 	rng.seed = seed_value + environment_seed_offset
-	make_static(Vector3(0,-0.1,0), Vector3(24,0.2,24), Color(0.38,0.42,0.46))
+	make_static(Vector3(0,-0.1,0), Vector3(12,0.2,12), Color(0.38,0.42,0.46))
 	for pos in [Vector3(-5,0.5,0),Vector3(5,0.5,0),Vector3(0,0.5,-5),Vector3(0,0.5,5)]:
 		var size := Vector3(0.15,1,10) if pos.x != 0 else Vector3(10,1,0.15)
 		make_static(pos, size, Color(0.24,0.29,0.32))
