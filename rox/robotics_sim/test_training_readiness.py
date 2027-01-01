@@ -8,7 +8,7 @@ def test_training_uses_camera_pixels_and_deployment_sensor_contract():
     robotics = root / "rox" / "robotics_sim"
     agent = (robotics / "agent.gd").read_text(encoding="utf-8")
     policy = (robotics / "policy.py").read_text(encoding="utf-8")
-    assert '"vision2d"' in agent
+    assert '"_vision2d"' in agent
     assert "_camera_policy_image(camera)" in agent
     assert "coordinator.vision.policy_observation()" in policy
     report = audit_training_sources(root)
