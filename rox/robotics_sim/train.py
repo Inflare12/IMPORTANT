@@ -37,7 +37,7 @@ class RoxVecEnv(StableBaselinesGodotEnv):
         self.results = None
         try:
             for i in range(count):
-                command = [godot, "--headless", "--path", str(ROOT / "rox"),
+                command = [godot, "--path", str(ROOT / "rox"),
                            "res://robotics_sim/training.tscn",
                            f"--port={port+i}", f"--env_seed={seed+i}", f"--task={task}"]
                 if focused:
