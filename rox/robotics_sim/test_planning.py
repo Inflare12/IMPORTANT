@@ -42,6 +42,19 @@ def test_planner_validates_and_retrieves_memory(tmp_path, monkeypatch):
     assert MemoryStore(tmp_path).search("red block")
 
 
+def test_planner_rejects_empty_model_output(tmp_path, monkeypatch):
+    monkeypatch.setenv("ROX_REASONING_MODEL", "test-model")
+    planner = Planner(MemoryStore(tmp_path))
+
+    class EmptyRouter:
+        def generate(self, task, prompt):
+            return SimpleNamespace(text="")
+
+    planner.router = EmptyRouter()
+    with pytest.raises(ValueError, match="empty response"):
+        planner.plan("hello")
+
+
 def test_calibrated_ray_intersection():
     frame = {"origin": [0,1,0], "basis": [[1,0,0],[0,0,-1],[0,1,0]],
              "plane_normal": [0,1,0], "plane_point": [0,.08,0], "fov": 70}
