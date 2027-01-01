@@ -170,6 +170,7 @@ func get_obs() -> Dictionary:
 	for key in robot.joints:
 		if not robot.joints[key].wheel:
 			obs.append(clamp(robot.angle(robot.joints[key])/1.7,-1,1))
+	assert(obs.size() == 22, "ROX proprioception observation contract must contain exactly 22 values.")
 	var result := {"obs":obs}
 	for camera in POLICY_CAMERAS:
 		result[camera + "_vision2d"] = _camera_policy_image(camera)
