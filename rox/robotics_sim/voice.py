@@ -14,7 +14,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 VOSK_MODEL = ROOT / "Other data/Roux/AI/models/vosk-model-small-en-us-0.15"
-PIPER_MODEL = Path(__file__).parent / "models/en_US-lessac-medium.onnx"
+PIPER_MODEL = ROOT / "Other data/Roux/AI/voices/en_US-lessac-medium.onnx"
 
 
 class Voice:
@@ -68,7 +68,7 @@ class Voice:
                         return text
 
     def synthesize(self, text: str) -> bytes:
-        from piper_tts import PiperVoice
+        from piper.voice import PiperVoice
         if self._voice is None:
             self._voice = PiperVoice.load(self.piper_path)
         output = io.BytesIO()
