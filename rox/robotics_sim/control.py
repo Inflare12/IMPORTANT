@@ -84,6 +84,9 @@ class Coordinator:
                     return {"success": False,
                             "reason": "No verified held block in this session. Pick up the block first."}
                 return self._place(deadline)
+            if task == "navigate" and self.object_held:
+                return {"success": False,
+                        "reason": "Navigation while holding a block is disabled because placement coordinates are chassis-relative. Place the block before moving the chassis."}
             if task == "pick" and self.object_held:
                 return {"success": False, "reason": "ROX is already holding the verified block."}
             if task == "pick":
