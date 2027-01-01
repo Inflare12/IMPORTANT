@@ -33,6 +33,16 @@ func _ready():
 	if task not in ["reach","grasp","lift","place","coordinate","align","navigate","mobile"]:
 		task = "reach"
 
+func _random_target_position(mobile_task: bool) -> Vector3:
+	# Keep the cube on the floor, inside the arena, and outside the chassis clearance zone.
+	# Manipulation tasks use a forward reach sector; mobile tasks use a wider arena region.
+	var angle := rng.randf_range(-0.95, 0.95) - PI
+	var radius := rng.randf_range(1.45, 1.95) if not mobile_task else rng.randf_range(2.2, 3.8)
+	var candidate := Vector3(cos(angle) * radius, 0.09, sin(angle) * radius)
+	candidate.x = clampf(candidate.x, -4.25, 4.25)
+	candidate.z = clampf(candidate.z, -4.25, 4.25)
+	return candidate
+
 func reset_episode():
 	var world = get_parent()
 	var robot = world.robot
@@ -50,8 +60,8 @@ func reset_episode():
 		world.make_static(Vector3(-1.1,0.75,0), Vector3(0.7,1.5,0.8), Color(0.4,0.45,0.5))
 		task_fixture = true
 	block.freeze = true
-	var x := rng.randf_range(-1.18,-0.92) if task not in ["navigate","mobile"] else rng.randf_range(-3.2,-2.0)
-	var spawn := Vector3(x,0.09,rng.randf_range(-0.5,-0.1))
+	var spawn := _random_target_position(task in ["navigate", "mobile"])
+	# Coordinate training uses its dedicated elevated two-arm fixture.
 	if task == "coordinate":
 		spawn = Vector3(rng.randf_range(-1.15,-1.0),1.59,rng.randf_range(-0.08,0.08))
 	block.global_transform = Transform3D(Basis.IDENTITY, spawn)
