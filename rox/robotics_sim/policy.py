@@ -33,6 +33,18 @@ def build_observation(target_position, effector_position, joints):
     return obs
 
 
+def target_in_chassis_frame(client, target_world_position):
+    """Convert a camera-derived world point into the chassis frame used by PPO."""
+    world = np.asarray(target_world_position, dtype=np.float32)
+    if world.shape != (3,) or not np.isfinite(world).all():
+        raise ValueError("Policy target position must be a finite 3D world-space vector.")
+    response = client.request("world_to_chassis", position=world.tolist())
+    local = np.asarray(response.get("position"), dtype=np.float32)
+    if local.shape != (3,) or not np.isfinite(local).all():
+        raise ValueError("Simulator returned an invalid chassis-frame target position.")
+    return local
+
+
 def bounded_target(limit, action):
     value = limit.minimum + (float(action)+1.0)*0.5*(limit.maximum-limit.minimum)
     return max(limit.minimum, min(limit.maximum, value))
@@ -68,7 +80,7 @@ def run_policy(coordinator, checkpoint, task, max_steps=150):
             detection = coordinator.detect()
             if detection is None:
                 return {"success": False, "reason": "Policy stopped after losing the target."}
-            p = detection.position
+            p = target_in_chassis_frame(coordinator.client, detection.position)
             if focused and task in ("reach", "grasp", "lift"):
                 # Focused policies were trained only in this target region. Refuse
                 # out-of-distribution starts instead of moving with a hand-coded
