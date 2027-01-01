@@ -18,7 +18,7 @@ from .control import Coordinator
 from .voice import Voice
 
 ROOT = Path(__file__).resolve().parents[2]
-TASKS = frozenset({"inspect", "scene", "navigate", "pick", "place"})
+TASKS = frozenset({"cameras", "inspect", "scene", "navigate", "pick", "place"})
 
 
 def terminal_input(voice_enabled: bool, voice: Voice | None) -> str:
@@ -105,12 +105,41 @@ class Planner:
         self.router.register_provider(provider)
         self.router.set_route(AITask.REASONING, provider.name, model)
 
+    @staticmethod
+    def _decode_plan(raw: str) -> dict:
+        """Accept strict JSON, including a single fenced or surrounding-text JSON object."""
+        if not raw.strip():
+            raise ValueError("The reasoning model returned an empty response; check Ollama output.")
+        candidate = raw.strip()
+        if candidate.startswith("```"):
+            candidate = candidate.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+        try:
+            value = json.loads(candidate)
+        except json.JSONDecodeError:
+            start, end = candidate.find("{"), candidate.rfind("}")
+            if start < 0 or end <= start:
+                raise ValueError("The reasoning model did not return a JSON task object.")
+            try:
+                value = json.loads(candidate[start:end + 1])
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"The reasoning model returned invalid JSON: {exc.msg}.") from exc
+        if not isinstance(value, dict):
+            raise ValueError("The reasoning model response must be a JSON object.")
+        # Models sometimes use action instead of task, or a common task synonym.
+        if "task" not in value and isinstance(value.get("action"), str):
+            value["task"] = value.pop("action")
+        aliases = {"camera": "cameras", "camera_info": "cameras", "look": "inspect",
+                   "observe": "inspect", "grasp": "pick", "move": "navigate", "drop": "place"}
+        if isinstance(value.get("task"), str):
+            value["task"] = aliases.get(value["task"].lower().strip(), value["task"].lower().strip())
+        return value
+
     def plan(self, text: str) -> dict:
         context = [m.content for m in self.memory.search(text, limit=5)]
         prompt = ("Select one task for the ROX simulation. Return only JSON with key "
-                  "'task' whose value is inspect, scene, navigate, pick, place, sequence, respond, or unsupported. "
+                  "'task' whose value is cameras, inspect, scene, navigate, pick, place, sequence, respond, or unsupported. "
                   "For multi-step requests use sequence with a 'steps' array of one to four "
-                  "inspect, scene, navigate, pick, or place tasks in order. "
+                  "cameras, inspect, scene, navigate, pick, or place tasks in order. "
                   "For conversation use respond and include a short 'reply' string. "
                   "Never claim that a physical action succeeded in a reply. "
                   "The only detectable object is a red block. Pick means grasp and lift. "
@@ -119,14 +148,9 @@ class Planner:
                   json.dumps({"request": text, "memories": context, "recent": list(self.recent)}))
         response = self.router.generate(AITask.REASONING, prompt)
         raw_plan = response.text if isinstance(response.text, str) else ""
-        if not raw_plan.strip():
-            raise ValueError("The reasoning model returned an empty response; check Ollama output.")
-        try:
-            plan = json.loads(raw_plan.strip())
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"The reasoning model returned invalid JSON: {exc.msg}.") from exc
+        plan = self._decode_plan(raw_plan)
         if not isinstance(plan, dict) or plan.get("task") not in (
-            "inspect", "scene", "navigate", "pick", "place", "sequence", "respond", "unsupported"):
+            "cameras", "inspect", "scene", "navigate", "pick", "place", "sequence", "respond", "unsupported"):
             raise ValueError("The model returned an invalid task.")
         if plan["task"] == "respond":
             if set(plan) != {"task", "reply"} or not isinstance(plan["reply"], str) or not 0 < len(plan["reply"]) <= 1200:
