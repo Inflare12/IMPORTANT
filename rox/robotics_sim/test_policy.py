@@ -49,3 +49,28 @@ def test_python_policy_joint_order_matches_godot_training_order():
     block = source.split("const POLICY_JOINT_ORDER := [", 1)[1].split("]", 1)[0]
     godot_order = tuple(re.findall(r'"([a-z0-9_]+)"', block))
     assert godot_order == POLICY_JOINT_ORDER
+
+
+
+def test_policy_contract_rejects_place_until_goal_features_are_deployed():
+    import pytest
+    from .policy import validate_policy_contract
+
+    with pytest.raises(ValueError, match="29-value goal-aware observation"):
+        validate_policy_contract("place", (29,), (20,))
+
+
+def test_policy_contract_rejects_incompatible_checkpoint_shapes():
+    import pytest
+    from .policy import validate_policy_contract
+
+    with pytest.raises(ValueError, match="25-value deployment contract"):
+        validate_policy_contract("reach", (29,), (20,))
+    with pytest.raises(ValueError, match="20-value deployment contract"):
+        validate_policy_contract("reach", (25,), (18,))
+
+
+def test_policy_contract_accepts_supported_checkpoint_shapes():
+    from .policy import validate_policy_contract
+
+    validate_policy_contract("reach", (25,), (20,))
