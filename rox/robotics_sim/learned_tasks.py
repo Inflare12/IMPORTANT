@@ -17,7 +17,6 @@ def execute_learned_plan(plan: dict[str, Any], coordinator, policy_dir: Path) ->
     checkpoint_for = {
         "navigate": ("navigate.zip", "navigate"),
         "pick": ("grasp.zip", "grasp"),
-        "place": ("place.zip", "place"),
     }
 
     def run_task(task: str) -> dict[str, Any]:
