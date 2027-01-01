@@ -74,24 +74,8 @@ func _ready():
 	make_arm("left", torso, "Robot/Chasis/Torso/Head/LeftArmBase/UpperArm")
 	attach(chassis, "Robot/Chasis/LowerArmBase/MeshInstance3D")
 	make_arm("lower", chassis, "Robot/Chasis/LowerArmBase/UpperArm")
-	# Adjacent links share a joint and must not collide with one another.
-	var keys := parts.keys()
-	for i in range(keys.size()):
-		for k in range(i+1,keys.size()):
-			var a: String = keys[i]
-			var b: String = keys[k]
-			var same_arm := false
-			for arm in ["left","right","lower"]:
-				if a.begins_with(arm+"_") and b.begins_with(arm+"_"):
-					same_arm = true
-			var adjacent := same_arm
-			if a == "Chassis" or b == "Chassis":
-				adjacent = adjacent or a.begins_with("Wheel") or b.begins_with("Wheel") or a == "Torso" or b == "Torso" or a.begins_with("lower_") or b.begins_with("lower_")
-			if a == "Torso" or b == "Torso":
-				adjacent = adjacent or a.begins_with("left_") or b.begins_with("left_") or a.begins_with("right_") or b.begins_with("right_")
-			if adjacent:
-				parts[a].add_collision_exception_with(parts[b])
-				parts[b].add_collision_exception_with(parts[a])
+	# Only directly joint-connected bodies are exempted from collision below.
+	# Non-adjacent links on the same arm must still collide to prevent self-intersection.
 	for id in camera_poses:
 		# Do not index a lower wrist that was not built because its pivots are invalid.
 		if id == "lower" and not parts.has("lower_wrist_link"):
@@ -182,6 +166,7 @@ func connect_joint(id: String, a: RigidBody3D, b: RigidBody3D, pos: Vector3, axi
 		lo: float, hi: float, wheel := false):
 	var h := HingeJoint3D.new()
 	add_child(h)
+	h.exclude_nodes_from_collision = true
 	var orientation := Basis(Quaternion(Vector3.BACK, axis))
 	h.global_transform = global_transform * Transform3D(orientation, pos)
 	h.node_a = h.get_path_to(a)
@@ -267,6 +252,7 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 func connect_finger(id: String, a: RigidBody3D, b: RigidBody3D, pos: Vector3, side: float):
 	var h := SliderJoint3D.new()
 	add_child(h)
+	h.exclude_nodes_from_collision = true
 	var axis := Vector3(0,0,side)
 	h.global_transform = global_transform * Transform3D(Basis(Quaternion(Vector3.RIGHT, axis)), pos)
 	h.node_a = h.get_path_to(a)
