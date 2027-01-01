@@ -69,3 +69,16 @@ def test_navigation_refuses_to_move_chassis_while_holding_block():
 
     assert result["success"] is False
     assert "chassis-relative" in result["reason"]
+
+
+
+def test_lift_verification_requires_verified_height_and_gripper_contact():
+    verify = Coordinator._lift_is_verified
+
+    assert verify(True, {"lifted": True, "height_m": 0.25, "gripper_contact": True})
+    assert not verify(False, {"lifted": True, "height_m": 0.25, "gripper_contact": True})
+    assert not verify(True, {"lifted": True, "height_m": 0.25, "gripper_contact": False})
+    assert not verify(True, {"lifted": False, "height_m": 0.25, "gripper_contact": True})
+    assert not verify(True, {"lifted": True, "height_m": float("nan"), "gripper_contact": True})
+    assert not verify(True, {"lifted": True, "gripper_contact": True})
+    assert not verify(True, None)
