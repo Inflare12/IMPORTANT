@@ -82,3 +82,18 @@ def test_lift_verification_requires_verified_height_and_gripper_contact():
     assert not verify(True, {"lifted": True, "height_m": float("nan"), "gripper_contact": True})
     assert not verify(True, {"lifted": True, "gripper_contact": True})
     assert not verify(True, None)
+
+def test_detect_prefers_lowest_uncertainty_camera_and_uses_middle_for_ties():
+    from types import SimpleNamespace
+
+    coordinator = Coordinator(UnusedClient())
+    middle = SimpleNamespace(camera="middle", uncertainty_m=0.09, position=np.zeros(3))
+    top = SimpleNamespace(camera="top", uncertainty_m=0.04, position=np.ones(3))
+    coordinator.vision.observe_all = lambda: [middle, top]
+    coordinator.vision.estimate_depth = lambda detections: None
+
+    assert coordinator.detect() is top
+
+    top.uncertainty_m = middle.uncertainty_m
+    assert coordinator.detect() is middle
+
