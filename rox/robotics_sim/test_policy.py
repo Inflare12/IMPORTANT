@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from .control import joint_limits
+from .control import Coordinator, joint_limits
 from .policy import bounded_target, chassis_local_target
 
 
@@ -23,3 +23,22 @@ def test_world_target_is_transformed_into_rotated_chassis_frame():
 def test_chassis_local_target_rejects_invalid_basis():
     with pytest.raises(ValueError):
         chassis_local_target([1, 0, 0], [0, 0, 0], np.zeros((3, 3)))
+
+
+
+@pytest.mark.parametrize("task", ["navigate", "pick", "place"])
+def test_assistant_executor_fails_closed_for_scripted_tasks(task):
+    class Client:
+        def __init__(self):
+            self.calls = []
+
+        def request(self, operation, **kwargs):
+            self.calls.append((operation, kwargs))
+            raise AssertionError("A disabled scripted task must not contact the simulator.")
+
+    client = Client()
+    coordinator = Coordinator(client, execute=False)
+    result = coordinator.run(task)
+    assert result["success"] is False
+    assert "scripted, not learned" in result["reason"]
+    assert client.calls == []
