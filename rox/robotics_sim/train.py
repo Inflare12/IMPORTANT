@@ -208,7 +208,7 @@ def main():
             next_obs, _, _, _ = smoke_model.env.step(policy_action)
             for key in expected_keys:
                 expected_shape = smoke_model.observation_space.spaces[key].shape
-                if np.asarray(next_obs[key]).shape != (1, *expected_shape):
+                if np.asarray(next_obs[key]).shape != (args.count, *expected_shape):
                     parser.error(f"SB3 camera tensor changed shape after a real environment step: {key}.")
             camera_report["sb3_policy_forward_pass"] = {
                 "status": "passed",
