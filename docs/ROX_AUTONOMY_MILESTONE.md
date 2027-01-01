@@ -103,3 +103,12 @@ The PPO observation now includes three rendered RGB camera tensors (top, middle,
 Training no longer launches Godot with `--headless`, and the training scene creates continuously updated camera viewports when a graphical renderer is available. This means training environments require a working graphical Godot renderer and will open windows. The source-level readiness audit now checks the shared camera/proprioception contract, and training remains blocked until a real Godot camera smoke test is run and recorded as `rox/robotics_sim/camera_training_smoke.json`. Do not bypass this gate for genuine training. The explicit diagnostic bypass remains only for simulator debugging.
 
 Task-restricted `--focused` training is also rejected outside diagnostic mode. Placement training remains blocked until deployed placement success verification is implemented. No claim of learned visual performance is made until the camera smoke test and held-out task evaluations pass.
+
+
+Camera smoke-test command (Windows PowerShell, from the repository root):
+
+```powershell
+python -m rox.robotics_sim.train --camera-smoke --godot "E:\Desktop\Desktop\Godot.exe" --task reach
+```
+
+This launches one non-headless Godot training scene, checks that all three 64×64 RGB tensors arrive as nonblank uint8 observations, and writes local smoke evidence. It does not train a policy. Only after it passes should genuine training be attempted; the training launcher will otherwise refuse to start.
