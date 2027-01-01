@@ -317,12 +317,34 @@ def main():
         else:
             model = (PPO.load(args.resume, env=env, verbose=1) if args.resume else
                      PPO("MultiInputPolicy", env, n_steps=32, batch_size=32, seed=args.seed, verbose=1))
+            # Capture actual neural parameters so the run can prove PPO updated them.
+            parameters_before = [parameter.detach().cpu().clone()
+                                 for parameter in model.policy.parameters()]
             metrics = args.output / "episodes.csv"
             metrics.write_text("steps,return,length\n", encoding="utf-8")
             model.learn(total_timesteps=args.steps, reset_num_timesteps=not bool(args.resume), callback=[
                 Metrics(metrics), CheckpointCallback(save_freq=max(32, 256 // args.count),
                     save_path=str(args.output), name_prefix="rox")])
+            parameter_delta_sq = 0.0
+            for before, after in zip(parameters_before, model.policy.parameters()):
+                difference = after.detach().cpu() - before
+                parameter_delta_sq += float(np.square(difference.numpy()).sum())
+            parameter_delta_l2 = float(np.sqrt(parameter_delta_sq))
+            if not np.isfinite(parameter_delta_l2) or parameter_delta_l2 <= 0.0:
+                raise RuntimeError("PPO completed without a measurable neural-policy weight update.")
             model.save(args.output / "policy")
+            (args.output / "training_evidence.json").write_text(json.dumps({
+                "status": "ppo_weights_updated",
+                "task": args.task,
+                "environments": env.num_envs,
+                "godot_processes": 1,
+                "requested_timesteps": args.steps,
+                "completed_timesteps": int(model.num_timesteps),
+                "policy_parameter_delta_l2": parameter_delta_l2,
+                "checkpoint": "policy.zip",
+                "metrics": "rollouts.jsonl",
+            }, indent=2), encoding="utf-8")
+            print(f"PPO weight update verified: L2 delta={parameter_delta_l2:.8g}")
     finally:
         env.close()
 
