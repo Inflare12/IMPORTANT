@@ -61,6 +61,15 @@ class Coordinator:
     def run(self, task: str, timeout: float = 25) -> dict:
         if task not in ("inspect", "scene", "navigate", "pick", "place"):
             raise ValueError("Unsupported task.")
+        if task in ("navigate", "pick", "place"):
+            return {
+                "success": False,
+                "reason": (
+                    f"{task} is disabled in the assistant executor: its legacy path is "
+                    "scripted, not learned. Run a compatible trained policy explicitly; "
+                    "no deterministic task fallback will be used."
+                ),
+            }
         deadline = time.monotonic() + timeout
         self.avoidance_attempts = 0
         try:
