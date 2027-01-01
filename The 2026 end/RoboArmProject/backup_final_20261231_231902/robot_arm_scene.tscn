@@ -1,0 +1,54 @@
+﻿[gd_scene load_steps=5 format=3]
+
+[sub_resource type="BoxMesh" id="BoxMesh_Base"]
+size = Vector3(2.4, 0.35, 1.8)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_Tower"]
+top_radius = 0.35
+bottom_radius = 0.45
+height = 1.2
+
+[sub_resource type="BoxMesh" id="BoxMesh_Link1"]
+size = Vector3(0.25, 2.0, 0.25)
+
+[sub_resource type="BoxMesh" id="BoxMesh_Link2"]
+size = Vector3(0.22, 1.5, 0.22)
+
+[node name="RoboArmLab" type="Node3D"]
+
+[node name="Base" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0)
+mesh = SubResource("BoxMesh_Base")
+
+[node name="Tower" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.75, 0)
+mesh = SubResource("CylinderMesh_Tower")
+
+[node name="ShoulderPivot" type="Node3D" parent="."]
+position = Vector3(0, 1.35, 0)
+
+[node name="ArmLink1" type="MeshInstance3D" parent="ShoulderPivot"]
+position = Vector3(0, 1.0, 0)
+mesh = SubResource("BoxMesh_Link1")
+
+[node name="ElbowPivot" type="Node3D" parent="ShoulderPivot"]
+position = Vector3(0, 2.0, 0)
+
+[node name="ArmLink2" type="MeshInstance3D" parent="ShoulderPivot/ElbowPivot"]
+position = Vector3(0, 0.75, 0)
+mesh = SubResource("BoxMesh_Link2")
+
+[node name="WristPivot" type="Node3D" parent="ShoulderPivot/ElbowPivot"]
+position = Vector3(0, 1.5, 0)
+
+[node name="ToolTip" type="MeshInstance3D" parent="ShoulderPivot/ElbowPivot/WristPivot"]
+position = Vector3(0, 0.18, 0)
+mesh = SubResource("BoxMesh_Link2")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+position = Vector3(4.5, 3.5, 6.5)
+rotation = Vector3(-0.35, 0.55, 0)
+current = true
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.8, -0.6, 0)

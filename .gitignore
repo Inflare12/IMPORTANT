@@ -1,2 +1,7 @@
 .godot/
 **/.godot/
+
+# Python environments and generated voice models
+.venv/
+**/.venv/
+*.onnx

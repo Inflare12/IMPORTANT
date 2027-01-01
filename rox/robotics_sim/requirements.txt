@@ -1,0 +1,10 @@
+numpy>=1.26,<3
+opencv-python>=4.9,<5
+ultralytics>=8.3,<9
+sounddevice>=0.5,<1
+vosk>=0.3.45,<0.4
+piper-tts>=1.9,<2
+stable-baselines3>=2.4,<3
+openai>=1.50,<3
+loguru>=0.7,<1
+pytest>=8,<10

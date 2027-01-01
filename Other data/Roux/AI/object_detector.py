@@ -2,11 +2,11 @@ from ultralytics import YOLO
 
 class ObjectDetector:
 
-    def __init__(self):
+    def __init__(self, model_path="yolov8n.pt"):
 
         print("Loading YOLO...")
 
-        self.model = YOLO("yolov8n.pt")
+        self.model = YOLO(str(model_path))
 
         print("YOLO Ready")
 

@@ -1,0 +1,174 @@
+"""Train or evaluate the main ROX physics scene with upstream Godot RL Agents."""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "external" / "godot_rl_agents"))
+
+import numpy as np
+from godot_rl.core.godot_env import GodotEnv
+from godot_rl.wrappers.stable_baselines_wrapper import StableBaselinesGodotEnv
+from stable_baselines3 import PPO
+from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
+from stable_baselines3.common.vec_env import VecMonitor
+
+
+class RoxVecEnv(StableBaselinesGodotEnv):
+    def __init__(self, godot: str, count: int, seed: int, task: str, port: int,
+                 focused: bool = False, shaped: bool = False):
+        self.processes = []
+        self.envs = []
+        self.n_parallel = count
+        self.results = None
+        try:
+            for i in range(count):
+                command = [godot, "--headless", "--path", str(ROOT / "rox"),
+                           "res://robotics_sim/training.tscn",
+                           f"--port={port+i}", f"--env_seed={seed+i}", f"--task={task}"]
+                if focused:
+                    command.append("--focused")
+                if shaped:
+                    command.append("--shaped")
+                proc = subprocess.Popen(command, stdout=subprocess.DEVNULL)
+                self.processes.append(proc)
+                # The upstream client listens for the Godot process to connect.
+                self.envs.append(GodotEnv(env_path=None, port=port+i, convert_action_space=True))
+                actual_task = self.envs[-1].call("get_task")[0]
+                if actual_task != task:
+                    raise RuntimeError(f"Godot started task {actual_task!r}, expected {task!r}.")
+                if bool(self.envs[-1].call("get_focused")[0]) != focused:
+                    raise RuntimeError("Godot started with the wrong control mode.")
+                if bool(self.envs[-1].call("get_shaped")[0]) != shaped:
+                    raise RuntimeError("Godot started with the wrong reward mode.")
+            self._check_valid_action_space()
+        except BaseException:
+            self.close()
+            raise
+
+    def seed(self, seed=None):
+        # Godot seeds are set at process launch.
+        return [seed + i if seed is not None else None for i in range(self.num_envs)]
+
+    def close(self):
+        for env in self.envs:
+            try:
+                env.close()
+            except Exception:
+                pass
+        for proc in self.processes:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+
+
+class Metrics(BaseCallback):
+    def __init__(self, path: Path):
+        super().__init__()
+        self.path = path
+
+    def _on_step(self) -> bool:
+        for info, done in zip(self.locals.get("infos", []), self.locals.get("dones", [])):
+            if done and "episode" in info:
+                ep = info["episode"]
+                with self.path.open("a", newline="", encoding="utf-8") as f:
+                    csv.writer(f).writerow([self.num_timesteps, ep["r"], ep["l"]])
+        return True
+
+    def _on_rollout_end(self) -> None:
+        values = {}
+        for key, value in self.model.logger.name_to_value.items():
+            if isinstance(value, (int, float, np.number)) and np.isfinite(value):
+                values[key] = float(value)
+        with self.path.with_name("rollouts.jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"steps": self.num_timesteps, "metrics": values}) + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--godot", default=os.getenv("ROX_GODOT_BIN", "godot"))
+    parser.add_argument("--task", choices=["reach", "grasp", "lift", "place", "coordinate", "align", "navigate", "mobile"], default="reach")
+    parser.add_argument("--count", type=int, default=1)
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--port", type=int, default=11008)
+    parser.add_argument("--steps", type=int, default=2048)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--evaluate", type=Path)
+    parser.add_argument("--resume", type=Path, help="Initialize training from a compatible PPO checkpoint")
+    parser.add_argument("--episodes", type=int, default=5)
+    parser.add_argument("--focused", action="store_true", help="Restrict actions to joints used by this task")
+    parser.add_argument("--shaped", action="store_true", help="Add height and pinch rewards for lift tasks")
+    args = parser.parse_args()
+    if args.count < 1 or args.steps < 1 or args.episodes < 1:
+        parser.error("Counts and steps must be positive.")
+    if args.evaluate and args.resume:
+        parser.error("Choose either evaluation or resumed training.")
+    if args.resume:
+        config_path = args.resume.parent / "run_config.json"
+        if not config_path.exists():
+            parser.error("Resuming requires the checkpoint's run_config.json.")
+        source = json.loads(config_path.read_text(encoding="utf-8"))
+        if (source["task"] == "place") != (args.task == "place"):
+            parser.error("Place has a different observation space and cannot be transferred.")
+        if bool(source["focused"]) != args.focused:
+            parser.error("Resume with the same control mode as the source checkpoint.")
+    if args.evaluate:
+        config_path = args.evaluate.parent / "run_config.json"
+        if config_path.exists():
+            config = json.loads(config_path.read_text(encoding="utf-8"))
+            if config["task"] != args.task:
+                parser.error("Checkpoint task does not match --task.")
+            args.focused = bool(config["focused"])
+            args.shaped = bool(config.get("shaped", False))
+    args.output.mkdir(parents=True, exist_ok=False)
+    (args.output / "run_config.json").write_text(json.dumps({"task": args.task,
+        "focused": args.focused, "shaped": args.shaped, "seed": args.seed, "environments": args.count,
+        "resumed_from": str(args.resume) if args.resume else None}, indent=2), encoding="utf-8")
+    env = VecMonitor(RoxVecEnv(args.godot, args.count, args.seed, args.task, args.port, args.focused, args.shaped))
+    try:
+        if args.evaluate:
+            model = PPO.load(args.evaluate, env=env)
+            obs = env.reset()
+            returns = np.zeros(env.num_envs)
+            completed = []
+            successes = 0
+            while len(completed) < args.episodes:
+                action, _ = model.predict(obs, deterministic=True)
+                obs, rewards, dones, _ = env.step(action)
+                returns += rewards
+                for i, done in enumerate(dones):
+                    if done:
+                        completed.append(float(returns[i]))
+                        if len(completed) <= args.episodes:
+                            successes += int(env.venv.envs[i].call("get_success")[0])
+                        returns[i] = 0
+            (args.output / "evaluation.json").write_text(json.dumps({
+                "task": args.task, "seed": args.seed, "returns": completed[:args.episodes],
+                "mean_return": float(np.mean(completed[:args.episodes])),
+                "successes": successes, "episodes": args.episodes,
+            }, indent=2), encoding="utf-8")
+        else:
+            model = (PPO.load(args.resume, env=env, verbose=1) if args.resume else
+                     PPO("MultiInputPolicy", env, n_steps=32, batch_size=32, seed=args.seed, verbose=1))
+            metrics = args.output / "episodes.csv"
+            metrics.write_text("steps,return,length\n", encoding="utf-8")
+            model.learn(total_timesteps=args.steps, reset_num_timesteps=not bool(args.resume), callback=[
+                Metrics(metrics), CheckpointCallback(save_freq=max(32, 256 // args.count),
+                    save_path=str(args.output), name_prefix="rox")])
+            model.save(args.output / "policy")
+    finally:
+        env.close()
+
+
+if __name__ == "__main__":
+    main()

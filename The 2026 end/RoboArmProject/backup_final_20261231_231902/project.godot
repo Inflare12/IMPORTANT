@@ -1,0 +1,12 @@
+﻿config_version=5
+
+[application]
+config/name="RoboArm AI Lab"
+run/main_scene="res://robot_arm_scene.tscn"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+
+[editor_plugins]
+enabled=PackedStringArray()

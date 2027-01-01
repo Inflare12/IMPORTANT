@@ -1,0 +1,70 @@
+﻿[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://ArmController.gd" id="1"]
+[ext_resource type="Script" path="res://RobotBrainBridge.gd" id="2"]
+[sub_resource type="BoxMesh" id="table_mesh"]
+size = Vector3(2.4, 0.12, 2.4)
+[sub_resource type="BoxMesh" id="link_mesh"]
+size = Vector3(0.14, 0.48, 0.14)
+[sub_resource type="CylinderMesh" id="base_mesh"]
+top_radius = 0.22
+bottom_radius = 0.25
+height = 0.18
+[sub_resource type="BoxMesh" id="finger_mesh"]
+size = Vector3(0.045, 0.18, 0.07)
+[sub_resource type="BoxMesh" id="cube_mesh"]
+size = Vector3(0.12, 0.12, 0.12)
+[sub_resource type="StandardMaterial3D" id="blue"]
+albedo_color = Color(0.15, 0.4, 0.85, 1)
+[sub_resource type="StandardMaterial3D" id="red"]
+albedo_color = Color(0.9, 0.12, 0.1, 1)
+
+[node name="Main" type="Node3D"]
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-45, -30, 0)
+shadow_enabled = true
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(0.866, -0.25, 0.433, 0, 0.866, 0.5, -0.5, -0.433, 0.75, 2.8, 2.1, 3.2)
+current = true
+[node name="Table" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.06, 0)
+mesh = SubResource("table_mesh")
+[node name="Arm" type="Node3D" parent="."]
+[node name="Base" type="MeshInstance3D" parent="Arm"]
+position = Vector3(0, 0.09, 0)
+mesh = SubResource("base_mesh")
+material_override = SubResource("blue")
+[node name="J1_BaseYaw" type="Node3D" parent="Arm"]
+position = Vector3(0, 0.18, 0)
+[node name="J2_Shoulder" type="Node3D" parent="Arm/J1_BaseYaw"]
+[node name="UpperLink" type="MeshInstance3D" parent="Arm/J1_BaseYaw/J2_Shoulder"]
+position = Vector3(0, 0.24, 0)
+mesh = SubResource("link_mesh")
+material_override = SubResource("blue")
+[node name="J3_Elbow" type="Node3D" parent="Arm/J1_BaseYaw/J2_Shoulder"]
+position = Vector3(0, 0.48, 0)
+[node name="ForeLink" type="MeshInstance3D" parent="Arm/J1_BaseYaw/J2_Shoulder/J3_Elbow"]
+position = Vector3(0, 0.24, 0)
+mesh = SubResource("link_mesh")
+material_override = SubResource("blue")
+[node name="J4_Wrist" type="Node3D" parent="Arm/J1_BaseYaw/J2_Shoulder/J3_Elbow"]
+position = Vector3(0, 0.48, 0)
+[node name="Tool" type="Node3D" parent="Arm/J1_BaseYaw/J2_Shoulder/J3_Elbow/J4_Wrist"]
+position = Vector3(0, 0.1, 0)
+[node name="FingerLeft" type="MeshInstance3D" parent="Arm/J1_BaseYaw/J2_Shoulder/J3_Elbow/J4_Wrist/Tool"]
+position = Vector3(-0.055, 0.07, 0)
+mesh = SubResource("finger_mesh")
+[node name="FingerRight" type="MeshInstance3D" parent="Arm/J1_BaseYaw/J2_Shoulder/J3_Elbow/J4_Wrist/Tool"]
+position = Vector3(0.055, 0.07, 0)
+mesh = SubResource("finger_mesh")
+[node name="WristCamera" type="Camera3D" parent="Arm/J1_BaseYaw/J2_Shoulder/J3_Elbow/J4_Wrist/Tool"]
+position = Vector3(0, 0.08, 0.12)
+rotation_degrees = Vector3(-15, 0, 0)
+[node name="TargetCube" type="MeshInstance3D" parent="."]
+position = Vector3(0.42, 0.12, 0.28)
+mesh = SubResource("cube_mesh")
+material_override = SubResource("red")
+[node name="ArmController" type="Node" parent="."]
+script = ExtResource("1")
+[node name="RobotBrainBridge" type="Node" parent="."]
+script = ExtResource("2")

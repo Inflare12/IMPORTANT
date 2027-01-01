@@ -1,0 +1,214 @@
+extends Node
+## Godot RL Agents interface. Observations are privileged simulation state for training.
+var needs_reset := true
+var done := false
+var reward := 0.0
+var ticks := 0
+var previous := 0.0
+var task := "reach"
+var rng := RandomNumberGenerator.new()
+var terminal := false
+var last_success := false
+var lifted_once := false
+var task_fixture := false
+const GOAL := Vector3(-1.1,0.08,-0.8)
+var heuristic := "model"
+var focused := false
+var shaped := false
+var previous_height := 0.0
+
+func set_heuristic(value: String):
+	heuristic = value
+
+func _ready():
+	for arg in OS.get_cmdline_args():
+		if arg.begins_with("--task="):
+			task = arg.get_slice("=",1)
+		if arg.begins_with("--env_seed="):
+			rng.seed = int(arg.get_slice("=",1))
+		if arg == "--focused":
+			focused = true
+		if arg == "--shaped":
+			shaped = true
+	if task not in ["reach","grasp","lift","place","coordinate","align","navigate","mobile"]:
+		task = "reach"
+
+func reset_episode():
+	var world = get_parent()
+	var robot = world.robot
+	for key in robot.parts:
+		var b: RigidBody3D = robot.parts[key]
+		b.freeze = true
+		b.global_transform = robot.initial[key]
+		b.linear_velocity = Vector3.ZERO
+		b.angular_velocity = Vector3.ZERO
+	for b in robot.parts.values():
+		b.freeze = false
+		b.sleeping = false
+	var block: RigidBody3D = world.target
+	if task == "coordinate" and not task_fixture:
+		world.make_static(Vector3(-1.1,0.75,0), Vector3(0.7,1.5,0.8), Color(0.4,0.45,0.5))
+		task_fixture = true
+	block.freeze = true
+	var x := rng.randf_range(-1.18,-0.92) if task not in ["navigate","mobile"] else rng.randf_range(-3.2,-2.0)
+	var spawn := Vector3(x,0.09,rng.randf_range(-0.5,-0.1))
+	if task == "coordinate":
+		spawn = Vector3(rng.randf_range(-1.15,-1.0),1.59,rng.randf_range(-0.08,0.08))
+	block.global_transform = Transform3D(Basis.IDENTITY, spawn)
+	block.linear_velocity = Vector3.ZERO
+	block.angular_velocity = Vector3.ZERO
+	block.freeze = false
+	robot.stop()
+	ticks = 0
+	reward = 0
+	done = false
+	terminal = false
+	lifted_once = false
+	needs_reset = false
+	previous = distance()
+	previous_height = block.global_position.y
+
+func distance() -> float:
+	var world = get_parent()
+	if task == "coordinate":
+		return (world.robot.effectors["left"].global_position.distance_to(world.target.global_position)
+			+ world.robot.effectors["right"].global_position.distance_to(world.target.global_position)) * 0.5
+	if task == "place" and lifted_once:
+		return world.target.global_position.distance_to(GOAL)
+	if task == "align":
+		var p: Vector3 = world.robot.chassis.to_local(world.target.global_position)
+		return abs(atan2(p.z,-p.x))
+	if task in ["navigate","mobile"]:
+		return Vector2(world.robot.chassis.global_position.x-world.target.global_position.x,
+			world.robot.chassis.global_position.z-world.target.global_position.z).length()
+	return world.robot.effectors["lower"].global_position.distance_to(world.target.global_position)
+
+func _physics_process(_dt):
+	if get_parent().robot == null:
+		return
+	if needs_reset:
+		reset_episode()
+	if terminal:
+		return
+	ticks += 1
+	var d := distance()
+	reward += (previous-d)*4.0 - 0.001
+	previous = d
+	var world = get_parent()
+	var feedback: Dictionary = world.robot.state()
+	var touching: bool = "RedBlock" in feedback.contacts["lower"]
+	var fingers: Array = feedback.finger_contacts["lower"]
+	var pinched: bool = "RedBlock" in fingers[0] and "RedBlock" in fingers[1]
+	if shaped and task in ["lift","mobile","place"]:
+		var height: float = world.target.global_position.y
+		reward += clampf(height-previous_height,-0.025,0.025)*15.0
+		if pinched:
+			reward += 0.02
+		previous_height = height
+	if task == "place" and not lifted_once and touching and world.target.global_position.y > 0.25:
+		lifted_once = true
+		previous = distance()
+		reward += 2.0
+	reward -= min(world.robot.collision_count(), 4) * 0.01
+	var success := false
+	match task:
+		"reach":
+			success = d < 0.12
+		"grasp":
+			success = pinched and d < 0.18
+		"lift":
+			success = touching and world.target.global_position.y > 0.25
+		"navigate":
+			success = d < 0.8
+		"mobile":
+			success = touching and world.target.global_position.y > 0.25
+		"place":
+			success = lifted_once and not touching and world.target.global_position.distance_to(GOAL) < 0.18
+		"coordinate":
+			success = ("RedBlock" in feedback.contacts["left"]
+				and "RedBlock" in feedback.contacts["right"])
+		"align":
+			success = d < 0.08
+	if touching and task in ["grasp","lift","mobile"]:
+		reward += 0.01
+	if task == "mobile" and d < 1.4:
+		reward -= world.robot.effectors["lower"].global_position.distance_to(world.target.global_position) * 0.01
+	if success or ticks >= 600 or world.robot.chassis.global_position.y < -0.5:
+		last_success = success
+		reward += 5.0 if success else -1.0
+		done = true
+		terminal = true
+		world.robot.stop()
+
+func get_obs_space() -> Dictionary:
+	return {"obs":{"space":"box","size":[get_obs().obs.size()],"low":-1.0,"high":1.0}}
+
+func get_obs() -> Dictionary:
+	var world = get_parent()
+	var robot = world.robot
+	var v: Vector3 = robot.chassis.to_local(world.target.global_position)
+	var tip: Vector3 = robot.chassis.to_local(robot.effectors["lower"].global_position)
+	var obs := [clamp(v.x/5,-1,1),clamp(v.y/3,-1,1),clamp(v.z/5,-1,1),
+		clamp(tip.x/2,-1,1),clamp(tip.y/3,-1,1),clamp(tip.z/2,-1,1)]
+	for key in robot.joints:
+		if not robot.joints[key].wheel:
+			obs.append(clamp(robot.angle(robot.joints[key])/1.7,-1,1))
+	if task == "place":
+		var goal: Vector3 = robot.chassis.to_local(GOAL)
+		obs.append_array([clamp(goal.x/5,-1,1),clamp(goal.y/3,-1,1),clamp(goal.z/5,-1,1),
+			1.0 if lifted_once else 0.0])
+	return {"obs":obs}
+
+func get_action_space() -> Dictionary:
+	return {"action":{"size":20,"action_type":"continuous"}}
+
+func set_action(action):
+	var values: Array = action["action"]
+	if values.size() != 20:
+		return
+	var robot = get_parent().robot
+	var joints := {}
+	var i := 0
+	for arm in ["left","right","lower"]:
+		for suffix in ["yaw","shoulder","elbow","wrist","grip1","grip2"]:
+			var key: String = arm+"_"+suffix
+			var j: Dictionary = robot.joints[key]
+			var a := clampf(float(values[i]),-1,1)
+			var active := not focused
+			if focused:
+				active = (task == "coordinate" and arm in ["left","right"]
+					or task in ["reach","grasp","lift","place","mobile"] and arm == "lower"
+					or task == "align" and arm == "lower" and suffix == "yaw")
+				if task == "reach" and suffix in ["grip1","grip2"]:
+					active = false
+			if active:
+				joints[key] = lerpf(j.lo,j.hi,(a+1)*0.5)
+			i += 1
+	var base_active := not focused or task in ["navigate","mobile","align"]
+	robot.command(joints, {"forward":clamp(float(values[18]),-1,1)*0.25 if base_active and (not focused or task != "align") else 0.0,
+		"yaw":clamp(float(values[19]),-1,1)*0.25 if base_active else 0.0})
+
+func get_reward() -> float:
+	return reward
+
+func zero_reward():
+	reward = 0.0
+
+func get_done() -> bool:
+	return done
+
+func get_success() -> bool:
+	return last_success
+
+func get_task() -> String:
+	return task
+
+func get_focused() -> bool:
+	return focused
+
+func get_shaped() -> bool:
+	return shaped
+
+func set_done_false():
+	done = false
+	needs_reset = true
