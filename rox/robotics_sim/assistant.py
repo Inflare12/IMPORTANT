@@ -182,32 +182,25 @@ class Planner:
                            "observe": "inspect", "grasp": "pick", "pickup": "pick",
                            "pick_up": "pick", "move": "navigate", "drive": "navigate",
                            "drop": "place"}
-                for step in steps:
+                for index, step in enumerate(steps):
                     if isinstance(step, dict):
                         step = step.get("task", step.get("action"))
-                    if isinstance(step, str):
-                        token = step.lower().strip().replace(" ", "_").replace("-", "_")
-                        token = aliases.get(token, token)
-                        if token in TASKS:
-                            normalized.append(token)
+                    if not isinstance(step, str):
+                        raise ValueError(f"Sequence step {index + 1} is not a task name.")
+                    token = step.lower().strip().replace(" ", "_").replace("-", "_")
+                    token = aliases.get(token, token)
+                    if token not in TASKS:
+                        raise ValueError(f"Sequence step {index + 1} ('{step}') is not implemented.")
+                    normalized.append(token)
                 steps = normalized
             if not isinstance(steps, list) or not 1 <= len(steps) <= 4 or set(plan) - {"task", "steps"}:
-                # Small local models often emit prose instead of a valid step list.
-                # Recover only explicit supported intents; never invent a boundary capability.
-                request = text.lower()
-                recovered = []
-                if any(word in request for word in ("pick up", "pickup", "grasp", "grab")):
-                    recovered.append("pick")
-                if not recovered and any(word in request for word in ("camera", "look", "observe")):
-                    recovered.append("cameras" if "camera" in request else "inspect")
-                if not recovered and any(word in request for word in ("where", "position", "locate")):
-                    recovered.append("inspect")
-                if recovered:
-                    steps = recovered
-                else:
-                    raise ValueError("The model returned an invalid sequence and no supported action could be recovered.")
-            if any(step not in TASKS for step in steps):
-                raise ValueError("The model returned an unsupported sequence step.")
+                raise ValueError("The model returned an invalid sequence; no actions were executed.")
+            request = text.lower()
+            boundary_intent = any(word in request for word in
+                                  ("boundary", "boundaries", "all sides", "every side", "each side",
+                                   "touch the walls", "touch all walls", "perimeter"))
+            if boundary_intent:
+                raise ValueError("Boundary-touch navigation is not implemented yet; ROX did not execute a partial plan.")
             plan = {"task": "sequence", "steps": steps}
         elif set(plan) != {"task"}:
             raise ValueError("The model returned unexpected task fields.")
