@@ -211,14 +211,24 @@ class Coordinator:
                                             min(deadline, time.monotonic()+2), tolerance=1.6):
                 return {"success": False, "reason": "Lift was blocked or timed out."}
         state = self.client.request("state")
-        contact = "RedBlock" in state["contacts"]["lower"]
-        visible = self.vision.visible()
+        contact = "RedBlock" in state.get("contacts", {}).get("lower", [])
         lift_check = self.client.request("verify_lift")
-        success = contact and visible and lift_check["lifted"]
+        success = self._lift_is_verified(contact, lift_check)
         self.object_held = bool(success)
-        return {"success": bool(success), "height_m": lift_check["height_m"],
-                "reason": "Lift height, contact and visual presence verified." if success
-                else "Lift height, contact or visual confirmation missing."}
+        height = lift_check.get("height_m") if isinstance(lift_check, dict) else None
+        return {"success": bool(success), "height_m": height,
+                "reason": "Block lift and lower-gripper contact verified." if success
+                else "Block lift or lower-gripper contact could not be verified."}
+
+    @staticmethod
+    def _lift_is_verified(contact, result):
+        if not contact or not isinstance(result, dict):
+            return False
+        height = result.get("height_m")
+        return (result.get("lifted") is True
+                and result.get("gripper_contact") is True
+                and isinstance(height, (int, float))
+                and np.isfinite(height))
 
     def _place(self, deadline):
         """Move the held block to a nearby floor location and verify release."""
