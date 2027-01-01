@@ -68,8 +68,9 @@ def audit_training_sources(root: Path) -> ReadinessReport:
             smoke = json.loads(smoke_path.read_text(encoding="utf-8"))
             cameras = smoke["camera_observations"]
             expected = {"top_vision2d", "middle_vision2d", "lower_vision2d"}
+            required = expected | {"sb3_policy_forward_pass", "independent_action_probe"}
             agents = int(smoke.get("agents", 0))
-            if (smoke.get("status") != "passed" or set(cameras) != expected | {"sb3_policy_forward_pass"}
+            if (smoke.get("status") != "passed" or set(cameras) != required
                     or agents < 2 or smoke.get("single_godot_process") is not True):
                 raise ValueError("missing successful multi-agent, single-process camera evidence")
             for name in expected:
@@ -89,6 +90,12 @@ def audit_training_sources(root: Path) -> ReadinessReport:
                     or policy_check.get("action_finite") is not True
                     or policy_check.get("environment_step") != "passed"):
                 raise ValueError("SB3 visual-policy forward pass and environment action step are not verified")
+            probe = cameras.get("independent_action_probe", {})
+            if (probe.get("status") != "passed" or probe.get("agents") != agents
+                    or probe.get("responsive_agents") != agents
+                    or probe.get("unique_action_rows") != agents
+                    or int(probe.get("unique_state_delta_count", 0)) < 2):
+                raise ValueError("Independent per-ROX action and state-response evidence is missing or invalid")
         except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
             blockers.append(f"Camera smoke evidence is invalid: {exc}")
 
