@@ -1,0 +1,64 @@
+# ROX autonomy milestone
+
+Status: **NOT COMPLETE**
+
+This milestone is accepted only when the integrated robot passes repeatable,
+held-out simulation evaluations. A passing software test suite alone is not
+autonomy evidence.
+
+## Required capabilities
+
+1. Perceive objects and relevant obstacles from the three camera streams.
+2. Maintain a consistent world/chassis coordinate estimate while the chassis
+   and camera-bearing arms move.
+3. Select and sequence tasks from user intent without a scripted task executor.
+4. Learn navigation and obstacle-aware motion rather than using A* or fixed
+   approach/staging sequences as task execution.
+5. Learn arm reaching, grasping, lifting, carrying and placement.
+6. Coordinate the chassis, torso and all three arms.
+7. Detect uncertainty, target loss, failed grasps and unsafe states, then stop
+   or request help instead of reporting success.
+8. Preserve deterministic joint limits, collision protection, command expiry
+   and emergency stop as safety protections only.
+
+## Acceptance tests
+
+- At least 90% success over 100 held-out episodes per task, using at least
+  10 seeds and randomized object poses, orientations and obstacle layouts.
+- Full pick-and-place: at least 90% success over 100 held-out episodes, with
+  independent verification of grasp retention, lift height, release and final
+  object pose.
+- No scripted staging, fixed pose sequences, hard-coded object coordinates or
+  deterministic task fallback in the deployed task path.
+- Camera-grounded deployment observations must match the policy's documented
+  training observation contract. Privileged simulator state may be used for
+  training labels/rewards and independent evaluation, but not leaked into the
+  deployed policy observation.
+- Safety tests must demonstrate joint-limit enforcement, collision stops,
+  command timeout and emergency-stop behavior.
+- Report mean success, confidence intervals, failures by category, seeds,
+  checkpoint hashes and exact commands. Keep training and held-out evaluation
+  data separate.
+
+## Current known gaps
+
+- Previous recorded evaluations: reach 6/10, navigation 3/10 and lift 0/10.
+  These are far below the acceptance threshold.
+- Existing training uses privileged simulator observations; visual deployment
+  uses camera detections. The distribution gap remains to be closed.
+- The prior deployment path included a deterministic vision-guided staging
+  loop. That loop has been removed from `policy.py`; the learned policy now
+  receives a camera-derived target transformed into the chassis frame.
+- The simulator state API now exposes the chassis basis for that coordinate
+  conversion. The new conversion tests have been added but require execution
+  in the project environment.
+- Existing heuristic task execution in `control.py` remains legacy code and
+  must not be treated as evidence of learned autonomy. It must be removed from
+  the deployed task path before this milestone can pass.
+- Real hardware behavior is unverified.
+
+## Current engineering rule
+
+Do not label ROX autonomous or increase its completion percentage based on
+source changes alone. Update this document only when corresponding tests and
+held-out evaluation artifacts exist.
