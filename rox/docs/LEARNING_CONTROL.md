@@ -143,3 +143,17 @@ every heading without changing the source scene meshes. The side-mounted lower
 arm remains a separate geometry-and-clearance change; it must be tested against
 the storage opening before being considered complete.
 
+## Lower-arm mounting update
+
+The articulated reconstruction now mounts the lower arm to the capsule body at
+`(-0.53, 0.70, -0.20)`, on the lower front-side edge above the storage opening.
+Its yaw joint can turn through the full heading range so the arm can orient toward
+the opening and work into the storage compartment. The existing lower-arm meshes
+and camera pose are translated together at reconstruction time; `rox.tscn` is
+not edited or replaced.
+
+This is an initial kinematic placement, not a validated mechanical result. The
+arm's swept volume, gripper access through the opening, camera visibility, joint
+torque, and collisions still require live Godot simulation tests. Do not treat
+storage insertion/retrieval as working until those tests pass.
+
