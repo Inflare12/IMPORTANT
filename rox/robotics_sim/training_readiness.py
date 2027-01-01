@@ -30,6 +30,7 @@ def audit_training_sources(root: Path) -> ReadinessReport:
     policy = (robotics / "policy.py").read_text(encoding="utf-8")
     observation = _function_source(agent, "get_obs")
     observation_space = _function_source(agent, "get_obs_space")
+    action = _function_source(agent, "set_action")
     blockers: list[str] = []
 
     if "world.target.global_position" in observation or "world.target" in observation:
@@ -48,6 +49,9 @@ def audit_training_sources(root: Path) -> ReadinessReport:
         blockers.append("Deployment policy does not consume the same three camera tensors.")
     if "build_policy_observation(state)" not in policy:
         blockers.append("Deployment policy does not use the shared 22-value proprioception contract.")
+    if ("if focused" in action or "base_active" in action
+            or 'task in ["navigate", "mobile", "align"]' in action):
+        blockers.append("Policy action outputs are still masked by task-specific movement rules.")
     batch_scene = robotics / "training_batch.tscn"
     batch_environment = robotics / "training_environment.tscn"
     batch_script = robotics / "training_batch.gd"
