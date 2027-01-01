@@ -74,3 +74,36 @@ def test_policy_contract_accepts_supported_checkpoint_shapes():
     from .policy import validate_policy_contract
 
     validate_policy_contract("reach", (25,), (20,))
+
+
+def test_policy_target_is_converted_from_world_to_chassis_frame():
+    from .policy import target_in_chassis_frame
+
+    class FakeClient:
+        def __init__(self):
+            self.requested = None
+
+        def request(self, op, **fields):
+            self.requested = (op, fields)
+            return {"position": [0.25, 0.5, -0.75]}
+
+    client = FakeClient()
+    local = target_in_chassis_frame(client, [4.0, 1.0, -2.0])
+    assert client.requested == (
+        "world_to_chassis",
+        {"position": [4.0, 1.0, -2.0]},
+    )
+    np.testing.assert_allclose(local, [0.25, 0.5, -0.75])
+
+
+def test_policy_target_rejects_invalid_frame_conversion():
+    import pytest
+    from .policy import target_in_chassis_frame
+
+    class InvalidClient:
+        def request(self, op, **fields):
+            return {"position": [0.0, float("nan"), 0.0]}
+
+    with pytest.raises(ValueError, match="invalid chassis-frame"):
+        target_in_chassis_frame(InvalidClient(), [1.0, 2.0, 3.0])
+
