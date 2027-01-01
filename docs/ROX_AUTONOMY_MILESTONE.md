@@ -87,3 +87,10 @@ Learned-policy success checks now request a fresh simulator state after each act
 ### Held-out evaluation seed isolation
 
 Checkpoint evaluation now requires its training `run_config.json`, chooses an evaluation seed range disjoint from the recorded training environment seeds, and records the exact evaluation seed list in both run configuration and `evaluation.json`. An explicit `--evaluation-seed` can override the default, but overlapping seed ranges are rejected. Pure helper tests cover disjoint ranges, overlap rejection, invalid counts and negative seeds. This makes evaluation setup auditable; it does not itself prove policy performance or camera-only learning.
+
+
+### Training readiness gate (current status: BLOCKED)
+
+The training entrypoint now runs a source-level readiness audit before launching environments. It rejects the current training contract because `agent.gd` supplies privileged simulator target/effector coordinates and `world.gd` does not create camera viewports in training mode. The only bypass is the explicitly named `--diagnostic-privileged-training` option; runs using it are labelled `diagnostic_privileged_training: true` and `training_readiness: BLOCKED` in their run metadata. This bypass is for debugging the existing simulator pipeline only and is not a valid route to the requested ROX autonomy training.
+
+The gate is deliberately conservative. It does not claim that camera-based learning, end-to-end perception, learned task planning, or real-robot readiness has been completed. The next required implementation is a shared camera observation contract consumed by both training and deployment, followed by actual execution and held-out evaluation.
