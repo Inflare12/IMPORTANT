@@ -144,6 +144,36 @@ def main():
                     "pixel_std": spread,
                     "sha256": __import__("hashlib").sha256(frame.tobytes()).hexdigest(),
                 }
+            if len({camera_report[key]["sha256"] for key in sorted(expected_keys)}) != 3:
+                parser.error("The three camera streams are identical; camera pose/update integration is not verified.")
+            proprio = np.asarray(camera_obs.get("obs"))
+            if proprio.shape != (1, 22) or proprio.dtype != np.float32 or not np.isfinite(proprio).all():
+                parser.error(f"Invalid 22-value proprioception tensor: {proprio.shape}, {proprio.dtype}.")
+            if smoke_env.action_space.shape != (20,):
+                parser.error(f"Invalid continuous action space: {smoke_env.action_space}.")
+            # Exercise the exact SB3 MultiInputPolicy/CNN path used by training.
+            # SB3 may transpose channel-last uint8 images internally; use model.env
+            # for the matching policy-side observation contract.
+            smoke_model = PPO(
+                "MultiInputPolicy", smoke_env, n_steps=32, batch_size=32,
+                device="cpu", verbose=0,
+            )
+            policy_obs = smoke_model.env.reset()
+            policy_action, _ = smoke_model.predict(policy_obs, deterministic=False)
+            policy_action = np.asarray(policy_action)
+            if policy_action.shape != (1, 20) or not np.isfinite(policy_action).all():
+                parser.error(f"SB3 policy produced an invalid action tensor: {policy_action.shape}.")
+            next_obs, _, _, _ = smoke_model.env.step(policy_action)
+            for key in expected_keys:
+                expected_shape = smoke_model.observation_space.spaces[key].shape
+                if np.asarray(next_obs[key]).shape != (1, *expected_shape):
+                    parser.error(f"SB3 camera tensor changed shape after a real environment step: {key}.")
+            camera_report["sb3_policy_forward_pass"] = {
+                "status": "passed",
+                "action_shape": list(policy_action.shape),
+                "action_finite": True,
+                "environment_step": "passed",
+            }
         finally:
             smoke_env.close()
         marker_path = ROOT / "rox" / "robotics_sim" / "camera_training_smoke.json"
