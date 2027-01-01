@@ -21,17 +21,20 @@ func set_heuristic(value: String):
 	heuristic = value
 
 func _ready():
+	var seed_value := 1
 	for arg in OS.get_cmdline_args():
 		if arg.begins_with("--task="):
 			task = arg.get_slice("=",1)
 		if arg.begins_with("--env_seed="):
-			rng.seed = int(arg.get_slice("=",1))
+			seed_value = int(arg.get_slice("=",1))
 		if arg == "--focused":
 			focused = true
 		if arg == "--shaped":
 			shaped = true
 	if task not in ["reach","grasp","lift","place","coordinate","align","navigate","mobile"]:
 		task = "reach"
+	var environment = get_parent()
+	rng.seed = seed_value + int(environment.environment_seed_offset)
 
 func _random_target_position(mobile_task: bool) -> Vector3:
 	# Keep the cube on the floor, inside the arena, and outside the chassis clearance zone.
@@ -64,7 +67,7 @@ func reset_episode():
 	# Coordinate training uses its dedicated elevated two-arm fixture.
 	if task == "coordinate":
 		spawn = Vector3(rng.randf_range(-1.15,-1.0),1.59,rng.randf_range(-0.08,0.08))
-	block.global_transform = Transform3D(Basis.IDENTITY, spawn)
+	block.global_transform = Transform3D(Basis.IDENTITY, world.to_global(spawn))
 	block.linear_velocity = Vector3.ZERO
 	block.angular_velocity = Vector3.ZERO
 	block.freeze = false
@@ -84,7 +87,7 @@ func distance() -> float:
 		return (world.robot.effectors["left"].global_position.distance_to(world.target.global_position)
 			+ world.robot.effectors["right"].global_position.distance_to(world.target.global_position)) * 0.5
 	if task == "place" and lifted_once:
-		return world.target.global_position.distance_to(GOAL)
+		return world.target.global_position.distance_to(world.to_global(GOAL))
 	if task == "align":
 		var p: Vector3 = world.robot.chassis.to_local(world.target.global_position)
 		return abs(atan2(p.z,-p.x))
@@ -133,7 +136,7 @@ func _physics_process(_dt):
 		"mobile":
 			success = touching and world.target.global_position.y > 0.25
 		"place":
-			success = lifted_once and not touching and world.target.global_position.distance_to(GOAL) < 0.18
+			success = lifted_once and not touching and world.target.global_position.distance_to(world.to_global(GOAL)) < 0.18
 		"coordinate":
 			success = ("RedBlock" in feedback.contacts["left"]
 				and "RedBlock" in feedback.contacts["right"])
