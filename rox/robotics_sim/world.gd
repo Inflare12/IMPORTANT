@@ -165,6 +165,13 @@ func handle(peer: StreamPeerTCP, req: Dictionary):
 		"state":
 			result = robot.state()
 			result["base_blocked"] = base_blocked
+		"world_to_chassis":
+			var position = req.get("position", [])
+			if position is Array and position.size() == 3 and position.all(func(value): return (value is float or value is int) and is_finite(float(value))):
+				var local: Vector3 = robot.chassis.to_local(Vector3(float(position[0]), float(position[1]), float(position[2])))
+				result = {"position":[local.x, local.y, local.z]}
+			else:
+				result = {"error":"world_to_chassis requires a finite 3D position."}
 		"command":
 			var base: Dictionary = req.get("base", {}).duplicate()
 			base_blocked = false
