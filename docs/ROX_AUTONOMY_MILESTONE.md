@@ -111,4 +111,9 @@ Camera smoke-test command (Windows PowerShell, from the repository root):
 python -m rox.robotics_sim.train --camera-smoke --godot "E:\Desktop\Desktop\Godot.exe" --task reach
 ```
 
-This launches one non-headless Godot training scene, checks that all three 64×64 RGB tensors arrive as nonblank uint8 observations, and writes local smoke evidence. It does not train a policy. Only after it passes should genuine training be attempted; the training launcher will otherwise refuse to start.
+This launches one non-headless Godot training scene, checks that all three 64×64 RGB tensors arrive as nonblank, distinct uint8 observations, validates the 22-value proprioception and 20-value action contracts, constructs the same SB3 MultiInputPolicy used for training, runs its CNN forward pass, and sends one predicted action through a real environment step. It writes local smoke evidence only if the full round trip passes. It does not train a policy. Only after it passes should genuine training be attempted; the training launcher will otherwise refuse to start.
+
+
+### Stronger visual-RL smoke gate
+
+The camera smoke test now validates more than image presence: all three camera frames must be nonblank and distinct; the 22-value proprioception and 20-value continuous action contracts must match; Stable-Baselines3 must construct the same `MultiInputPolicy` used by training, execute its visual CNN forward pass, and send a predicted action through one live Godot environment step. The readiness audit requires this evidence. This verifies the sensor-to-policy-to-action plumbing, not learning progress, task success, or sim-to-real transfer.
