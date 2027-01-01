@@ -18,6 +18,17 @@
 - Placement policy deployment is explicitly unsupported by the current 25-value inference contract.
 - Existing documentation identifies missing sim-to-real, observation-parity, robustness, and evaluation work.
 
+## Changes made after the initial audit
+
+- Added an opt-in learned-task dispatcher for simulator navigation and pickup. Pickup requires separate grasp and lift checkpoints and stops immediately if either stage fails.
+- Added `--policy-dir` so physical tasks can be routed through named PPO checkpoints without silently falling back to the deterministic task controller.
+- Missing checkpoints and unsupported learned tasks fail closed; learned placement remains explicitly unsupported.
+- PPO deployment now requires a checkpoint file and matching `run_config.json` task/focused metadata.
+- Added unit tests for missing checkpoints, sequential grasp/lift behavior, unsupported placement, and checkpoint metadata validation.
+- Documented the learned-policy mode and checkpoint naming in the ROX README.
+
+These are source changes only. The new tests and simulator integration have not yet been executed in this environment, and no trained checkpoint has been evaluated here.
+
 ## Remaining acceptance gates
 
 1. Replace primary motion perception with a trained, evaluated vision model and quantify performance under lighting, occlusion, and pose variation.
