@@ -164,3 +164,8 @@ torso-local coordinates using the live torso transform before constructing its
 yaw link. The visual assembly offset remains in ROX-root coordinates. This avoids
 mixing a root-space mesh offset with a torso-local joint pivot.
 
+
+
+### Lower-arm pivot coordinate contract
+
+The lower-arm mount constant is in ROX-root coordinates. `make_arm()` creates its link rigid bodies and hinge nodes directly under the ROX root, so its `pivot` argument must remain in ROX-root coordinates even though the arm's parent rigid body is the torso. Converting the pivot to torso-local coordinates would shift the physical pivot because the generated bodies are not children of the torso. The preserved source meshes are translated by the same root-space offset. The Godot FK/IK integration test is the runtime check for this contract.
