@@ -1,5 +1,6 @@
 import numpy as np
 
+from . import control
 from .control import Coordinator
 
 
@@ -50,7 +51,7 @@ def test_verified_place_clears_held_object_state(monkeypatch):
     coordinator.last_grasp_position = np.array([-1.0, 0.1, 0.0])
     coordinator._hold = lambda *args, **kwargs: True
     coordinator.vision.visible = lambda: True
-    monkeypatch.setattr("rox.robotics_sim.control.time.sleep", lambda *_: None)
+    monkeypatch.setattr(control.time, "sleep", lambda *_: None)
 
     result = coordinator._place(10**9)
 
