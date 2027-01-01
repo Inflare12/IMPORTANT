@@ -62,14 +62,19 @@ def validate_policy_contract(task, observation_shape, action_shape):
 
 def run_policy(coordinator, checkpoint, task, max_steps=150):
     from stable_baselines3 import PPO
-    model = PPO.load(checkpoint, device="cpu")
-    config_path = Path(checkpoint).parent / "run_config.json"
-    focused = False
-    if config_path.exists():
-        config = json.loads(config_path.read_text(encoding="utf-8"))
-        if config["task"] != task:
-            raise ValueError("Checkpoint task does not match the requested policy task.")
-        focused = config["focused"]
+    checkpoint = Path(checkpoint)
+    config_path = checkpoint.parent / "run_config.json"
+    if not checkpoint.is_file():
+        raise FileNotFoundError(f"Learned policy checkpoint does not exist: {checkpoint}")
+    if not config_path.is_file():
+        raise ValueError("Checkpoint is missing run_config.json; refusing deployment without training metadata.")
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    if not isinstance(config, dict) or config.get("task") != task:
+        raise ValueError("Checkpoint task metadata does not match the requested policy task.")
+    if not isinstance(config.get("focused"), bool):
+        raise ValueError("Checkpoint metadata must declare its focused control mode.")
+    focused = config["focused"]
+    model = PPO.load(str(checkpoint), device="cpu")
     observation_space = model.observation_space
     if hasattr(observation_space, "spaces"):
         observation_space = observation_space.spaces["obs"]
