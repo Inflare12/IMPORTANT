@@ -113,6 +113,22 @@ class Perception:
         self.tracks: dict[str, Detection] = {}
         self.semantic_detector = None
 
+    def policy_observation(self) -> dict[str, np.ndarray]:
+        """Return the three raw RGB camera tensors used by the learned PPO policy."""
+        observations = {}
+        for camera in ("top", "middle", "lower"):
+            frame = self.client.request("frame", camera=camera)
+            if frame.get("camera") != camera:
+                raise ValueError(f"Camera identity mismatch for {camera}.")
+            encoded = base64.b64decode(frame["png"], validate=True)
+            image = cv2.imdecode(np.frombuffer(encoded, np.uint8), cv2.IMREAD_COLOR)
+            if image is None or image.shape[:2] != (480, 640):
+                raise ValueError(f"Invalid {camera} policy camera frame.")
+            rgb = cv2.cvtColor(cv2.resize(image, (64, 64), interpolation=cv2.INTER_LANCZOS4),
+                               cv2.COLOR_BGR2RGB)
+            observations[f"{camera}_vision2d"] = np.ascontiguousarray(rgb, dtype=np.uint8)
+        return observations
+
     def semantic_scene(self, model_path=None):
         """Run the existing ROX YOLO detector on each rendered camera feed."""
         root = Path(__file__).resolve().parents[2]
