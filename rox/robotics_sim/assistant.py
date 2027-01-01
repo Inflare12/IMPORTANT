@@ -148,10 +148,27 @@ class Planner:
                   json.dumps({"request": text, "memories": context, "recent": list(self.recent)}))
         response = self.router.generate(AITask.REASONING, prompt)
         raw_plan = response.text if isinstance(response.text, str) else ""
-        plan = self._decode_plan(raw_plan)
-        if not isinstance(plan, dict) or plan.get("task") not in (
-            "cameras", "inspect", "scene", "navigate", "pick", "place", "sequence", "respond", "unsupported"):
-            raise ValueError("The model returned an invalid task.")
+        allowed = {"cameras", "inspect", "scene", "navigate", "pick", "place",
+                   "sequence", "respond", "unsupported"}
+        try:
+            plan = self._decode_plan(raw_plan)
+            if plan.get("task") not in allowed:
+                raise ValueError("unknown task")
+        except (ValueError, TypeError, AttributeError):
+            # One constrained repair attempt; never execute an unvalidated model response.
+            repair_prompt = (
+                "Convert the request below into exactly one valid JSON object. "
+                "Allowed task values: cameras, inspect, scene, navigate, pick, place, "
+                "sequence, respond, unsupported. Use sequence with 1-4 task strings for "
+                "multiple actions. Use respond with a reply string only for conversation. "
+                "Do not add markdown or explanations.\n"
+                + json.dumps({"request": text, "invalid_model_output": raw_plan})
+            )
+            repaired = self.router.generate(AITask.REASONING, repair_prompt)
+            raw_plan = repaired.text if isinstance(repaired.text, str) else ""
+            plan = self._decode_plan(raw_plan)
+        if plan.get("task") not in allowed:
+            raise ValueError("The reasoning model could not produce a supported task after one retry.")
         if plan["task"] == "respond":
             if set(plan) != {"task", "reply"} or not isinstance(plan["reply"], str) or not 0 < len(plan["reply"]) <= 1200:
                 raise ValueError("The model returned an invalid reply.")
@@ -178,7 +195,7 @@ def main():
     parser.add_argument("--memory-root", type=Path, default=ROOT / "rox")
     parser.add_argument("--policy", type=Path, help="Run a trained simulation policy")
     parser.add_argument("--policy-task", choices=["reach","grasp","lift","navigate","mobile"], default="reach")
-    parser.add_argument("--task", choices=["inspect", "scene", "navigate", "pick", "place"],
+    parser.add_argument("--task", choices=["cameras", "inspect", "scene", "navigate", "pick", "place"],
                         help="Run a task directly without an LLM")
     args = parser.parse_args()
     memory = MemoryStore(args.memory_root)
