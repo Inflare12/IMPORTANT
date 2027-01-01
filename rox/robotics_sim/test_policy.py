@@ -132,3 +132,27 @@ def test_lower_arm_mount_is_on_capsule_above_storage_and_keeps_source_scene():
     assert 'parent="Robot/Chasis/LowerArmBase/UpperArm"' in scene_text
     assert 'name="LowerArmBase"' in scene_text
 
+
+
+def test_policy_deployment_requires_training_metadata(tmp_path):
+    import pytest
+    from .policy import run_policy
+
+    checkpoint = tmp_path / "grasp.zip"
+    checkpoint.touch()
+    with pytest.raises(ValueError, match="missing run_config.json"):
+        run_policy(None, checkpoint, "grasp")
+
+
+def test_policy_deployment_rejects_task_metadata_mismatch(tmp_path):
+    import json
+    import pytest
+    from .policy import run_policy
+
+    checkpoint = tmp_path / "grasp.zip"
+    checkpoint.touch()
+    (tmp_path / "run_config.json").write_text(
+        json.dumps({"task": "reach", "focused": True}), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="task metadata"):
+        run_policy(None, checkpoint, "grasp")
