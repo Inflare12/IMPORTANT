@@ -130,8 +130,9 @@ func _process(_dt):
 	for id in views:
 		var view: Dictionary = views[id]
 		if Time.get_ticks_msec() >= view.next_ms:
-			view.camera.global_transform = robot.markers[id].global_transform
-			view.viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if training else SubViewport.UPDATE_ONCE
+			if robot.markers.has(id):
+				view.camera.global_transform = robot.markers[id].global_transform
+				view.viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if training else SubViewport.UPDATE_ONCE
 			view.next_ms = Time.get_ticks_msec() + view.interval_ms
 	if training:
 		return
