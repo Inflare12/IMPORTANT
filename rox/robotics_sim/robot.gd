@@ -93,6 +93,9 @@ func _ready():
 				parts[a].add_collision_exception_with(parts[b])
 				parts[b].add_collision_exception_with(parts[a])
 	for id in camera_poses:
+		# Do not index a lower wrist that was not built because its pivots are invalid.
+		if id == "lower" and not parts.has("lower_wrist_link"):
+			continue
 		var marker := Marker3D.new()
 		var holder: RigidBody3D = torso
 		if id == "lower":
