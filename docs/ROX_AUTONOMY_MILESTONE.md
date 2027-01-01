@@ -62,3 +62,8 @@ autonomy evidence.
 Do not label ROX autonomous or increase its completion percentage based on
 source changes alone. Update this document only when corresponding tests and
 held-out evaluation artifacts exist.
+
+
+## Latest implementation update
+
+The assistant executor now fails closed for `navigate`, `pick`, and `place`: it refuses to invoke the legacy scripted coordinator path and makes no simulator command. `inspect` and `scene` remain available as observation-only tasks. This is an intentional safety gate, not a claim of increased autonomy. The learned-policy CLI remains separate; it still requires compatible trained checkpoints and measured evaluation before deployment. The new fail-closed regression tests have been added but must be run in the project environment before their result can be claimed.
