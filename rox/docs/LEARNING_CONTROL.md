@@ -1,0 +1,93 @@
+# ROX Learning-Control Architecture
+
+## Non-negotiable design principle
+
+ROX must learn how to perform tasks. Hand-written task scripts, fixed joint sequences, and hand-coded approach trajectories are temporary baselines for debugging only; they are not the target autonomy stack.
+
+Deterministic code remains responsible for safety boundaries: emergency stop, joint and velocity limits, collision constraints, command validation, watchdogs, and operator permissions. It must not choose the robot's task movements.
+
+## Current implementation audit (2027-01-01)
+
+The current runtime is a hybrid prototype, not yet a learning-driven robot:
+
+- `assistant.py` uses an LLM to select task labels and short sequences.
+- `control.py` performs pick, approach, IK, grasp, lift, and place through hand-written logic.
+- `policy.py` can load a PPO checkpoint, but only when launched explicitly with `--policy`.
+- The ordinary text/voice path does not invoke the PPO policy.
+- `agent.gd` trains PPO with simulator-state observations (target and effector positions, joint state, and simulator feedback). This is privileged simulation training, not camera-only end-to-end learning.
+- The policy runner reconstructs a similarly shaped observation from camera-based target estimates and robot state. This is a useful first sim-to-deployment bridge, but it needs explicit observation-parity tests and evaluation under perception noise.
+- Policies are task-specific. A successful reach/grasp/lift checkpoint is not automatically a general mobile-manipulation policy.
+- The current repository listing does not establish that a trained checkpoint is available. A policy implementation is not evidence of a trained or capable policy.
+
+## Target runtime
+
+```
+User intent
+    |
+Language model: interpret intent, ask/resolve ambiguity, propose goal
+    |
+Task/goal representation (objects, desired outcome, constraints)
+    |
+Learned perception + state estimation
+    |
+Learned policy: observations -> continuous actuator targets
+    |
+Safety supervisor (independent, non-learning)
+    |
+RobotController -> simulator / later hardware adapter
+    |
+New observations + outcome verification
+    |
+Experience buffer -> evaluated training updates
+```
+
+The language model must not generate joint angles or replace the motion policy. The learned policy chooses motion from observations. The safety supervisor may reject unsafe actions but must not secretly substitute a scripted trajectory.
+
+## Learning roadmap
+
+### Stage 1 — Establish a trustworthy policy contract
+
+1. Define one versioned observation schema shared by training and inference.
+2. Define coordinate frames and units explicitly (chassis-relative metres, radians, normalized action range).
+3. Add tests proving training and inference use the same feature order, normalization, missing-value handling, and action-to-joint mapping.
+4. Add camera noise, occlusion, lighting, pose variation, and sensor delay to training/evaluation.
+5. Log observation, action, reward, termination reason, policy version, and safety interventions per episode.
+
+### Stage 2 — Learn manipulation
+
+1. Train reach, grasp, and lift as curriculum stages, then fine-tune a combined policy.
+2. Use randomized object pose, mass/friction, camera pose, and starting arm configuration.
+3. Reward stable two-finger grasp and sustained lift, not merely incidental body contact or a single-frame height threshold.
+4. Evaluate on held-out seeds and perturbations. Report success rate, drops, collisions, and safety interventions.
+5. Do not label the policy capable until it passes held-out evaluation.
+
+### Stage 3 — Learn mobile manipulation
+
+1. Train base navigation and arm control together after manipulation primitives are stable.
+2. Use visual observations and proprioception; do not feed privileged target coordinates to the deployed policy.
+3. Randomize walls, obstacles, target positions, and lighting.
+4. Test unseen layouts and recovery from target loss.
+5. Keep the safety supervisor independent and measure how often it intervenes.
+
+### Stage 4 — Continual improvement
+
+- Save immutable episode datasets and checkpoint metadata.
+- Train offline from approved demonstrations and successful/failed episodes.
+- Evaluate candidate checkpoints against a fixed regression suite before promotion.
+- Never let an online update replace the active policy without evaluation and rollback.
+- Keep human approval for training-data collection and checkpoint promotion.
+
+## Acceptance criteria
+
+A learned task is accepted only when:
+
+- the exact checkpoint and training configuration are recorded;
+- the observation contract matches between training and inference;
+- evaluation uses held-out seeds and randomized conditions;
+- success is measured over repeated episodes, not one demonstration;
+- drops, collisions, target-loss recovery, and safety interventions are reported;
+- a missing or incompatible checkpoint causes an explicit error, never a silent fallback to scripted motion.
+
+## Immediate next engineering milestone
+
+Build the shared observation/action contract and parity tests first. Then run a small, reproducible PPO curriculum in Godot and evaluate it on held-out randomized scenes. Only after that should the ordinary assistant route supported motion tasks through a learned policy. Until a checkpoint passes those tests, the current deterministic controller must be labelled **baseline/debug mode**, not autonomous intelligence.
