@@ -199,13 +199,32 @@ func connect_joint(id: String, a: RigidBody3D, b: RigidBody3D, pos: Vector3, axi
 		"lo": lo, "hi": hi, "wheel": wheel}
 	targets[id] = 0.0
 
+func mesh_x_end(path: String, direction: float) -> Vector3:
+	var data: Dictionary = visuals[path]
+	var mesh: Mesh = data.mesh
+	var bounds: AABB = mesh.get_aabb()
+	var x: float = bounds.position.x + (bounds.size.x if direction > 0.0 else 0.0)
+	var local_point := Vector3(x, bounds.position.y + bounds.size.y * 0.5, bounds.position.z + bounds.size.z * 0.5)
+	return data.pose * local_point
+
 func make_arm(id: String, parent: RigidBody3D, path: String):
 	if not model_poses.has(path) or not model_poses.has(path + "/LowerArm") or not model_poses.has(path + "/LowerArm/Gripper"):
 		push_error("ROX model is missing arm anchor transforms: " + path)
 		return
 	var pivot: Vector3 = model_poses[path].origin
-	var elbow: Vector3 = model_poses[path + "/LowerArm"].origin
-	var wrist_pos: Vector3 = model_poses[path + "/LowerArm/Gripper"].origin
+	# The LowerArm and Gripper StaticBody3D origins in the source scene are
+	# not positioned at the physical joints. Derive the elbow and wrist from
+	# the actual end faces of the two arm meshes instead of treating those
+	# placeholder node origins as pivots.
+	var upper_mesh_path: String = path + "/MeshInstance3D"
+	var fore_mesh_path: String = path + "/LowerArm/MeshInstance3D2"
+	if not visuals.has(upper_mesh_path) or not visuals.has(fore_mesh_path):
+		push_error("ROX model is missing arm link meshes: " + id)
+		return
+	var upper_distal: Vector3 = mesh_x_end(upper_mesh_path, -1.0)
+	var fore_proximal: Vector3 = mesh_x_end(fore_mesh_path, 1.0)
+	var elbow: Vector3 = (upper_distal + fore_proximal) * 0.5
+	var wrist_pos: Vector3 = mesh_x_end(fore_mesh_path, -1.0)
 	var upper_length: float = pivot.distance_to(elbow)
 	var fore_length: float = elbow.distance_to(wrist_pos)
 	if upper_length < 0.05 or fore_length < 0.05:
