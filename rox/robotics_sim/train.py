@@ -129,6 +129,10 @@ def main():
         print("WARNING: DIAGNOSTIC PRIVILEGED TRAINING ONLY; NOT DEPLOYMENT-READY")
         for blocker in readiness.blockers:
             print("BLOCKER:", blocker)
+    if args.focused and not args.diagnostic_privileged_training:
+        parser.error("--focused restricts the learned action space by task and is diagnostic-only.")
+    if args.task == "place" and not args.diagnostic_privileged_training:
+        parser.error("Place training is blocked until the deployed policy has independently verified place success.")
     if args.evaluate and args.resume:
         parser.error("Choose either evaluation or resumed training.")
     if args.resume:
