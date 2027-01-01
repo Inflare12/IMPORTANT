@@ -140,24 +140,40 @@ func _physics_process(_dt):
 		terminal = true
 		world.robot.stop()
 
+const POLICY_IMAGE_SIZE := 64
+const POLICY_CAMERAS := ["top", "middle", "lower"]
+
+func _camera_policy_image(camera: String) -> String:
+	var world = get_parent()
+	if not world.views.has(camera):
+		push_error("Training camera is unavailable: " + camera)
+		return ""
+	var image: Image = world.views[camera].viewport.get_texture().get_image()
+	if image == null or image.is_empty():
+		push_error("Training camera returned an empty frame: " + camera)
+		return ""
+	image.resize(POLICY_IMAGE_SIZE, POLICY_IMAGE_SIZE, Image.INTERPOLATE_LANCZOS)
+	image.convert(Image.FORMAT_RGB8)
+	return image.get_data().hex_encode()
+
 func get_obs_space() -> Dictionary:
-	return {"obs":{"space":"box","size":[get_obs().obs.size()],"low":-1.0,"high":1.0}}
+	var result := {"obs":{"space":"box","size":[22],"low":-1.0,"high":1.0}}
+	for camera in POLICY_CAMERAS:
+		result[camera + "_vision2d"] = {"space":"box","size":[POLICY_IMAGE_SIZE,POLICY_IMAGE_SIZE,3]}
+	return result
 
 func get_obs() -> Dictionary:
 	var world = get_parent()
 	var robot = world.robot
-	var v: Vector3 = robot.chassis.to_local(world.target.global_position)
 	var tip: Vector3 = robot.chassis.to_local(robot.effectors["lower"].global_position)
-	var obs := [clamp(v.x/5,-1,1),clamp(v.y/3,-1,1),clamp(v.z/5,-1,1),
-		clamp(tip.x/2,-1,1),clamp(tip.y/3,-1,1),clamp(tip.z/2,-1,1)]
+	var obs := [clamp(tip.x/2,-1,1),clamp(tip.y/3,-1,1),clamp(tip.z/2,-1,1)]
 	for key in robot.joints:
 		if not robot.joints[key].wheel:
 			obs.append(clamp(robot.angle(robot.joints[key])/1.7,-1,1))
-	if task == "place":
-		var goal: Vector3 = robot.chassis.to_local(GOAL)
-		obs.append_array([clamp(goal.x/5,-1,1),clamp(goal.y/3,-1,1),clamp(goal.z/5,-1,1),
-			1.0 if lifted_once else 0.0])
-	return {"obs":obs}
+	var result := {"obs":obs}
+	for camera in POLICY_CAMERAS:
+		result[camera + "_vision2d"] = _camera_policy_image(camera)
+	return result
 
 func get_action_space() -> Dictionary:
 	return {"action":{"size":20,"action_type":"continuous"}}
