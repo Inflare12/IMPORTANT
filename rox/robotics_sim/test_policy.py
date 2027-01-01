@@ -70,14 +70,16 @@ def _valid_policy_state():
 
 
 def test_deployment_observation_matches_training_shape_and_order():
-    obs = build_policy_observation([2.5, 1.5, -2.5], _valid_policy_state())
-    assert obs.shape == (25,)
+    obs = build_policy_observation(_valid_policy_state())
+    assert obs.shape == (22,)
     assert obs.dtype == np.float32
-    assert np.allclose(obs[:6], [0.5, 0.5, -0.5, 0.25, 0.2 / 3, -0.15])
+    assert np.allclose(obs[:3], [0.25, 0.2 / 3, -0.15])
 
 
 def test_deployment_observation_clips_values_to_training_bounds():
-    obs = build_policy_observation([100, -100, 100], _valid_policy_state())
+    state = _valid_policy_state()
+    state["effectors"]["lower"] = [100, -100, 100]
+    obs = build_policy_observation(state)
     assert np.all(obs[:3] == np.asarray([1, -1, 1], dtype=np.float32))
 
 
@@ -85,4 +87,4 @@ def test_deployment_observation_rejects_non_finite_joint_state():
     state = _valid_policy_state()
     state["joints"]["right_yaw"] = float("nan")
     with pytest.raises(ValueError, match="right_yaw"):
-        build_policy_observation([0, 0, 0], state)
+        build_policy_observation(state)
