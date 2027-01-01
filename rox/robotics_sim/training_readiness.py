@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from pathlib import Path
 
 
@@ -47,7 +48,23 @@ def audit_training_sources(root: Path) -> ReadinessReport:
         blockers.append("Deployment policy does not consume the same three camera tensors.")
     if "build_policy_observation(state)" not in policy:
         blockers.append("Deployment policy does not use the shared 22-value proprioception contract.")
-    if not (robotics / "camera_training_smoke.json").is_file():
+    smoke_path = robotics / "camera_training_smoke.json"
+    if not smoke_path.is_file():
         blockers.append("Camera training smoke test has not been run and recorded on a real Godot renderer.")
+    else:
+        try:
+            smoke = json.loads(smoke_path.read_text(encoding="utf-8"))
+            cameras = smoke["camera_observations"]
+            expected = {"top_vision2d", "middle_vision2d", "lower_vision2d"}
+            if smoke.get("status") != "passed" or set(cameras) != expected:
+                raise ValueError("missing successful camera evidence")
+            for name in expected:
+                item = cameras[name]
+                if item.get("shape") != [64, 64, 3] or item.get("dtype") != "uint8":
+                    raise ValueError(f"invalid tensor metadata for {name}")
+                if float(item.get("pixel_std", 0)) < 1.0 or len(item.get("sha256", "")) != 64:
+                    raise ValueError(f"invalid frame evidence for {name}")
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+            blockers.append(f"Camera smoke evidence is invalid: {exc}")
 
     return ReadinessReport(not blockers, tuple(blockers))
