@@ -323,23 +323,36 @@ def main():
         if args.evaluate:
             model = PPO.load(args.evaluate, env=env)
             obs = env.reset()
-            returns = np.zeros(env.num_envs)
-            completed = []
-            successes = 0
-            while len(completed) < args.episodes:
+            returns = np.zeros(env.num_envs, dtype=np.float64)
+            # Record exactly the first episode from each independent environment.
+            # This keeps the held-out seed-to-result mapping stable for paired policy
+            # comparisons even when episode lengths differ between environments.
+            completed_returns: list[float | None] = [None] * env.num_envs
+            completed_successes: list[bool | None] = [None] * env.num_envs
+            while any(value is None for value in completed_returns):
                 action, _ = model.predict(obs, deterministic=True)
                 obs, rewards, dones, _ = env.step(action)
                 returns += rewards
+                success_flags = env.venv.get_successes()
                 for i, done in enumerate(dones):
+                    if done and completed_returns[i] is None:
+                        completed_returns[i] = float(returns[i])
+                        completed_successes[i] = bool(success_flags[i])
                     if done:
-                        completed.append(float(returns[i]))
-                        if len(completed) <= args.episodes:
-                            successes += int(env.venv.get_successes()[i])
-                        returns[i] = 0
+                        returns[i] = 0.0
+            final_returns = [float(value) for value in completed_returns]
+            final_successes = [bool(value) for value in completed_successes]
             (args.output / "evaluation.json").write_text(json.dumps({
-                "task": args.task, "seed": env_seed, "evaluation_seeds": evaluation_seed_values, "returns": completed[:args.episodes],
-                "mean_return": float(np.mean(completed[:args.episodes])),
-                "successes": successes, "episodes": args.episodes,
+                "task": args.task, "seed": env_seed, "evaluation_seeds": evaluation_seed_values,
+                "returns": final_returns, "mean_return": float(np.mean(final_returns)),
+                "successes": int(sum(final_successes)),
+                "success_rate": float(np.mean(final_successes)),
+                "episodes": len(final_returns),
+                "per_environment": [
+                    {"environment": i, "seed": evaluation_seed_values[i],
+                     "return": final_returns[i], "success": final_successes[i]}
+                    for i in range(env.num_envs)
+                ],
             }, indent=2), encoding="utf-8")
         else:
             model = (PPO.load(args.resume, env=env, verbose=1) if args.resume else
