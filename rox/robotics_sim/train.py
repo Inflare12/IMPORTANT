@@ -22,8 +22,10 @@ from stable_baselines3.common.vec_env import VecMonitor
 
 try:
     from .evaluation import held_out_seeds
+    from .training_readiness import audit_training_sources
 except ImportError:  # Support direct execution: python rox/robotics_sim/train.py
     from evaluation import held_out_seeds
+    from training_readiness import audit_training_sources
 
 
 class RoxVecEnv(StableBaselinesGodotEnv):
@@ -114,9 +116,19 @@ def main():
     parser.add_argument("--evaluation-seed", type=int, help="Held-out seed range start; must not overlap training seeds.")
     parser.add_argument("--focused", action="store_true", help="Restrict actions to joints used by this task")
     parser.add_argument("--shaped", action="store_true", help="Add height and pinch rewards for lift tasks")
+    parser.add_argument("--diagnostic-privileged-training", action="store_true", help="Explicitly allow the known privileged-state debug setup; this is NOT deployment-ready ROX training.")
     args = parser.parse_args()
     if args.count < 1 or args.steps < 1 or args.episodes < 1:
         parser.error("Counts and steps must be positive.")
+    readiness = audit_training_sources(ROOT)
+    if not readiness.ready and not args.diagnostic_privileged_training:
+        parser.error("ROX is not ready for genuine camera-grounded training:\\n- " +
+                     "\\n- ".join(readiness.blockers) +
+                     "\\nUse --diagnostic-privileged-training only for explicitly labelled simulator debugging; it does not meet the ROX learning requirement.")
+    if args.diagnostic_privileged_training and readiness.blockers:
+        print("WARNING: DIAGNOSTIC PRIVILEGED TRAINING ONLY; NOT DEPLOYMENT-READY")
+        for blocker in readiness.blockers:
+            print("BLOCKER:", blocker)
     if args.evaluate and args.resume:
         parser.error("Choose either evaluation or resumed training.")
     if args.resume:
@@ -157,7 +169,7 @@ def main():
     (args.output / "run_config.json").write_text(json.dumps({"task": args.task,
         "focused": args.focused, "shaped": args.shaped, "seed": args.seed, "environments": args.count,
         "evaluation_seeds": evaluation_seed_values,
-        "resumed_from": str(args.resume) if args.resume else None}, indent=2), encoding="utf-8")
+        "resumed_from": str(args.resume) if args.resume else None,\n        "diagnostic_privileged_training": bool(args.diagnostic_privileged_training),\n        "training_readiness": "BLOCKED" if readiness.blockers else "READY"}, indent=2), encoding="utf-8")
     env = VecMonitor(RoxVecEnv(args.godot, args.count, env_seed, args.task, args.port, args.focused, args.shaped))
     try:
         if args.evaluate:
