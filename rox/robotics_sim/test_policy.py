@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from .control import Coordinator, joint_limits
-from .policy import bounded_target, chassis_local_target
+from .policy import bounded_target, chassis_local_target, verified_pinch
 
 
 def test_float32_actions_stay_inside_joint_limits():
@@ -42,3 +42,19 @@ def test_assistant_executor_fails_closed_for_scripted_tasks(task):
     assert result["success"] is False
     assert "scripted, not learned" in result["reason"]
     assert client.calls == []
+
+
+
+def test_grasp_success_requires_both_finger_contacts():
+    assert verified_pinch({"finger_contacts": {"lower": [["RedBlock"], ["RedBlock"]]}})
+
+
+@pytest.mark.parametrize("contacts", [
+    [[], ["RedBlock"]],
+    [["RedBlock"], []],
+    [["RedBlock"]],
+    [["RedBlock"], ["OtherObject"]],
+    [],
+])
+def test_grasp_rejects_one_sided_or_missing_contact(contacts):
+    assert not verified_pinch({"finger_contacts": {"lower": contacts}})
