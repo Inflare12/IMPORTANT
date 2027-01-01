@@ -122,9 +122,9 @@ def main():
         parser.error("Counts and steps must be positive.")
     readiness = audit_training_sources(ROOT)
     if not readiness.ready and not args.diagnostic_privileged_training:
-        parser.error("ROX is not ready for genuine camera-grounded training:\\n- " +
-                     "\\n- ".join(readiness.blockers) +
-                     "\\nUse --diagnostic-privileged-training only for explicitly labelled simulator debugging; it does not meet the ROX learning requirement.")
+        parser.error("ROX is not ready for genuine camera-grounded training:\n- " +
+                     "\n- ".join(readiness.blockers) +
+                     "\nUse --diagnostic-privileged-training only for explicitly labelled simulator debugging; it does not meet the ROX learning requirement.")
     if args.diagnostic_privileged_training and readiness.blockers:
         print("WARNING: DIAGNOSTIC PRIVILEGED TRAINING ONLY; NOT DEPLOYMENT-READY")
         for blocker in readiness.blockers:
