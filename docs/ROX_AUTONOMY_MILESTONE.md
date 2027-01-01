@@ -94,3 +94,12 @@ Checkpoint evaluation now requires its training `run_config.json`, chooses an ev
 The training entrypoint now runs a source-level readiness audit before launching environments. It rejects the current training contract because `agent.gd` supplies privileged simulator target/effector coordinates and `world.gd` does not create camera viewports in training mode. The only bypass is the explicitly named `--diagnostic-privileged-training` option; runs using it are labelled `diagnostic_privileged_training: true` and `training_readiness: BLOCKED` in their run metadata. This bypass is for debugging the existing simulator pipeline only and is not a valid route to the requested ROX autonomy training.
 
 The gate is deliberately conservative. It does not claim that camera-based learning, end-to-end perception, learned task planning, or real-robot readiness has been completed. The next required implementation is a shared camera observation contract consumed by both training and deployment, followed by actual execution and held-out evaluation.
+
+
+### Camera-policy integration (source implemented; runtime not yet verified)
+
+The PPO observation now includes three rendered RGB camera tensors (top, middle, lower), downsampled to 64×64, plus a 22-value proprioceptive vector. The target's privileged simulator position has been removed from the policy observation. The deployment policy now requests the same three camera tensors and proprioception before inference. The Godot RL Agents upstream protocol supports image observations through keys containing `2d`; the vendored upstream decoder converts the hexadecimal byte payload into uint8 image tensors.
+
+Training no longer launches Godot with `--headless`, and the training scene creates continuously updated camera viewports when a graphical renderer is available. This means training environments require a working graphical Godot renderer and will open windows. The source-level readiness audit now checks the shared camera/proprioception contract, and training remains blocked until a real Godot camera smoke test is run and recorded as `rox/robotics_sim/camera_training_smoke.json`. Do not bypass this gate for genuine training. The explicit diagnostic bypass remains only for simulator debugging.
+
+Task-restricted `--focused` training is also rejected outside diagnostic mode. Placement training remains blocked until deployed placement success verification is implemented. No claim of learned visual performance is made until the camera smoke test and held-out task evaluations pass.
