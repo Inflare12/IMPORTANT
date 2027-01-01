@@ -6,14 +6,17 @@ Annotate the saved images with a real annotation tool before detector training.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 from pathlib import Path
 import time
 
+import cv2
+import numpy as np
+
 from .client import SimulationClient
 
 CAMERAS = ("top", "middle", "lower")
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
 def capture_dataset(client, output: Path, count: int, interval: float,
@@ -24,6 +27,8 @@ def capture_dataset(client, output: Path, count: int, interval: float,
         raise ValueError("interval cannot be negative")
     if not episode_id.strip():
         raise ValueError("episode_id cannot be empty")
+    if not cameras or any(camera not in CAMERAS for camera in cameras):
+        raise ValueError("cameras must contain valid ROX camera names")
     output.mkdir(parents=True, exist_ok=True)
     metadata_path = output / "frames.jsonl"
     saved = 0
@@ -36,16 +41,16 @@ def capture_dataset(client, output: Path, count: int, interval: float,
                 encoded = frame.get("png")
                 if not isinstance(encoded, str):
                     raise ValueError(f"Camera {camera} returned no PNG payload.")
-                import base64
                 try:
                     png = base64.b64decode(encoded, validate=True)
                 except Exception as exc:
                     raise ValueError(f"Camera {camera} returned invalid base64.") from exc
-                if not png.startswith(PNG_SIGNATURE):
+                image = cv2.imdecode(np.frombuffer(png, dtype=np.uint8), cv2.IMREAD_COLOR)
+                if image is None:
                     raise ValueError(f"Camera {camera} returned invalid PNG data.")
-                width, height = int(frame["width"]), int(frame["height"])
-                if width < 1 or height < 1:
-                    raise ValueError(f"Camera {camera} returned invalid image dimensions.")
+                height, width = image.shape[:2]
+                if width != int(frame["width"]) or height != int(frame["height"]):
+                    raise ValueError(f"Camera {camera} image dimensions do not match metadata.")
                 filename = f"{episode_id}_{index:06d}_{camera}.png"
                 path = output / filename
                 if path.exists():
