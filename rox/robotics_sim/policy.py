@@ -1,21 +1,37 @@
-"""Run a Godot RL Agents PPO checkpoint through the same motion gate."""
+"""Run a learned Godot RL Agents PPO checkpoint through the safety motion gate."""
 from __future__ import annotations
 
-import time
 import json
 from pathlib import Path
+
 import numpy as np
 
 from .control import joint_limits
 
 
 def bounded_target(limit, action):
-    value = limit.minimum + (float(action)+1.0)*0.5*(limit.maximum-limit.minimum)
+    value = limit.minimum + (float(action) + 1.0) * 0.5 * (limit.maximum - limit.minimum)
     return max(limit.minimum, min(limit.maximum, value))
+
+
+def chassis_local_target(world_position, chassis_position, chassis_basis):
+    """Convert a world-space camera estimate to the chassis frame used in training."""
+    basis_columns = np.asarray(chassis_basis, dtype=np.float64)
+    if basis_columns.shape != (3, 3):
+        raise ValueError("Chassis basis must contain three 3D basis columns.")
+    if not np.all(np.isfinite(basis_columns)):
+        raise ValueError("Chassis basis contains non-finite values.")
+    if not np.allclose(basis_columns.T @ basis_columns, np.eye(3), atol=2e-2):
+        raise ValueError("Chassis basis must be orthonormal.")
+    delta = np.asarray(world_position, dtype=np.float64) - np.asarray(chassis_position, dtype=np.float64)
+    if delta.shape != (3,) or not np.all(np.isfinite(delta)):
+        raise ValueError("Target and chassis positions must be finite 3D vectors.")
+    return basis_columns.T @ delta
 
 
 def run_policy(coordinator, checkpoint, task, max_steps=150):
     from stable_baselines3 import PPO
+
     model = PPO.load(checkpoint, device="cpu")
     config_path = Path(checkpoint).parent / "run_config.json"
     focused = False
@@ -23,66 +39,74 @@ def run_policy(coordinator, checkpoint, task, max_steps=150):
         config = json.loads(config_path.read_text(encoding="utf-8"))
         if config["task"] != task:
             raise ValueError("Checkpoint task does not match the requested policy task.")
-        focused = config["focused"]
-    order = ["torso"] + [f"{arm}_{joint}" for arm in ("right", "left", "lower")
-                         for joint in ("yaw", "shoulder", "elbow", "wrist", "grip1", "grip2")]
+        focused = bool(config["focused"])
+
+    # This order mirrors agent.gd:get_obs(), not the action order.
+    observation_joint_order = ["torso"] + [
+        f"{arm}_{joint}"
+        for arm in ("right", "left", "lower")
+        for joint in ("yaw", "shoulder", "elbow", "wrist", "grip1", "grip2")
+    ]
     limits = joint_limits()
     try:
-        if focused and task in ("reach", "grasp", "lift"):
-            # Match the visual target range used by the training episodes.
-            for _ in range(60):
-                detection = coordinator.detect()
-                if detection is None:
-                    return {"success": False, "reason": "Target lost while staging the policy."}
-                p = detection.position
-                if -1.18 <= p[0] <= -.92 and -.5 <= p[2] <= -.1:
-                    coordinator.send(base={"forward": 0., "yaw": 0.})
-                    time.sleep(.5)
-                    break
-                bearing = float(np.arctan2(p[2]+.292, max(.3, -p[0])))
-                reply = coordinator.send(base={"forward": .12 if abs(bearing) < .18 else 0.,
-                                                "yaw": float(np.clip(.8*bearing, -.2, .2))})
-                if reply.get("base_blocked"):
-                    return {"success": False, "reason": "Policy staging path blocked."}
-                time.sleep(.12)
-            else:
-                return {"success": False, "reason": "Policy staging timed out."}
         for _ in range(max_steps):
             detection = coordinator.detect()
             if detection is None:
                 return {"success": False, "reason": "Policy stopped after losing the target."}
+
             state = coordinator.client.request("state")
-            p = detection.position
-            tip = state["effectors"]["lower"]
-            obs = [*np.clip(p / [5, 3, 5], -1, 1), *np.clip(np.array(tip) / [2, 3, 2], -1, 1)]
-            obs.extend(np.clip(state["joints"][key]/1.7, -1, 1) for key in order)
-            action, _ = model.predict({"obs": np.asarray(obs, dtype=np.float32)}, deterministic=True)
-            action = np.clip(action.reshape(-1), -1, 1)
+            target_local = chassis_local_target(
+                detection.position, state["position"], state["basis"]
+            )
+            tip_local = np.asarray(state["effectors"]["lower"], dtype=np.float64)
+            obs = [
+                *np.clip(target_local / [5, 3, 5], -1, 1),
+                *np.clip(tip_local / [2, 3, 2], -1, 1),
+            ]
+            obs.extend(
+                np.clip(state["joints"][key] / 1.7, -1, 1)
+                for key in observation_joint_order
+            )
+            action, _ = model.predict(
+                {"obs": np.asarray(obs, dtype=np.float32)}, deterministic=True
+            )
+            action = np.clip(np.asarray(action).reshape(-1), -1, 1)
             if action.size != 20:
                 raise ValueError("Checkpoint has an incompatible action space.")
+
             joints = {}
             i = 0
             for arm in ("left", "right", "lower"):
                 for name in ("yaw", "shoulder", "elbow", "wrist", "grip1", "grip2"):
                     key = f"{arm}_{name}"
-                    limit = limits[key]
-                    if not focused or (arm == "lower" and task in ("reach", "grasp", "lift", "mobile")
-                                       and (task != "reach" or not name.startswith("grip"))):
-                        joints[key] = bounded_target(limit, action[i])
+                    active = not focused or (
+                        arm == "lower"
+                        and task in ("reach", "grasp", "lift", "mobile")
+                        and (task != "reach" or not name.startswith("grip"))
+                    )
+                    if active:
+                        joints[key] = bounded_target(limits[key], action[i])
                     i += 1
+
             base_active = not focused or task in ("navigate", "mobile")
-            coordinator.send(joints=joints, base={"forward":float(action[18]*.25) if base_active else 0.,
-                                                  "yaw":float(action[19]*.25) if base_active else 0.})
-            if task == "reach" and np.linalg.norm(p-tip) < .12:
+            coordinator.send(
+                joints=joints,
+                base={
+                    "forward": float(action[18] * 0.25) if base_active else 0.0,
+                    "yaw": float(action[19] * 0.25) if base_active else 0.0,
+                },
+            )
+
+            if task == "reach" and np.linalg.norm(target_local - tip_local) < 0.12:
                 return {"success": True, "reason": "Visual reaching tolerance verified."}
-            if task == "navigate" and np.linalg.norm(p[[0,2]]) < .8:
+            if task == "navigate" and np.linalg.norm(target_local[[0, 2]]) < 0.8:
                 return {"success": True, "reason": "Visual navigation tolerance verified."}
             if task == "grasp" and "RedBlock" in state["contacts"]["lower"]:
                 return {"success": True, "reason": "Gripper contact and visual presence verified."}
             if task in ("lift", "mobile") and "RedBlock" in state["contacts"]["lower"]:
                 if coordinator.client.request("verify_lift")["lifted"] and coordinator.vision.visible():
                     return {"success": True, "reason": "Lift verified."}
-            time.sleep(.07)
+
         return {"success": False, "reason": "Policy step limit reached."}
     finally:
         coordinator.controller.stop()
