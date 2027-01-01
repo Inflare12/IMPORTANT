@@ -2,6 +2,9 @@ extends Node3D
 ## Articulated physics reconstruction using the original ROX scene's meshes.
 
 const MODEL = preload("res://Robot/rox.tscn")
+const LOWER_ARM_ORIGINAL_PIVOT := Vector3(-0.333,0.212,-0.292)
+const LOWER_ARM_MOUNT := Vector3(-0.53,0.70,-0.20)
+const LOWER_ARM_VISUAL_OFFSET := LOWER_ARM_MOUNT - LOWER_ARM_ORIGINAL_PIVOT
 var parts: Dictionary = {}
 var joints: Dictionary = {}
 var targets: Dictionary = {}
@@ -28,6 +31,20 @@ func _ready():
 		var path: String = str(source.get_path_to(cam))
 		var id := "lower" if path.contains("LowerArmBase") else ("top" if path.contains("CameraArm") else "middle")
 		camera_poses[id] = global_transform.affine_inverse() * cam.global_transform
+	# Reposition the existing lower-arm meshes as one preserved assembly. The
+	# source scene itself remains unchanged; only the articulated reconstruction
+	# moves the mount to the capsule's lower front-side edge.
+	for path in visuals:
+		if str(path).contains("/LowerArmBase/"):
+			var data: Dictionary = visuals[path]
+			var pose: Transform3D = data["pose"]
+			pose.origin += LOWER_ARM_VISUAL_OFFSET
+			data["pose"] = pose
+			visuals[path] = data
+	if camera_poses.has("lower"):
+		var lower_camera_pose: Transform3D = camera_poses["lower"]
+		lower_camera_pose.origin += LOWER_ARM_VISUAL_OFFSET
+		camera_poses["lower"] = lower_camera_pose
 	remove_child(source)
 	source.free()
 	chassis = body("Chassis", Vector3.ZERO, 45.0)
@@ -65,8 +82,8 @@ func _ready():
 	connect_joint("torso", chassis, torso, Vector3(0,0.5,0), Vector3.UP, -PI, PI, false, false)
 	make_arm("right", torso, "Robot/Chasis/Torso/Head/RightArmBase/UpperArm", Vector3(0.025,1.676,-0.63), 0.368)
 	make_arm("left", torso, "Robot/Chasis/Torso/Head/LeftArmBase/UpperArm", Vector3(0.025,1.689,0.629), 0.368)
-	attach(chassis, "Robot/Chasis/LowerArmBase/MeshInstance3D")
-	make_arm("lower", chassis, "Robot/Chasis/LowerArmBase/UpperArm", Vector3(-0.333,0.212,-0.292), 0.4)
+	attach(torso, "Robot/Chasis/LowerArmBase/MeshInstance3D")
+	make_arm("lower", torso, "Robot/Chasis/LowerArmBase/UpperArm", LOWER_ARM_MOUNT, 0.4)
 	# Adjacent links share a joint and must not collide with one another.
 	var keys := parts.keys()
 	for i in range(keys.size()):
@@ -191,7 +208,8 @@ func connect_joint(id: String, a: RigidBody3D, b: RigidBody3D, pos: Vector3, axi
 
 func make_arm(id: String, parent: RigidBody3D, path: String, pivot: Vector3, length: float):
 	var yaw = body(id + "_yaw_link", pivot, 0.6)
-	connect_joint(id + "_yaw", parent, yaw, pivot, Vector3.UP, -0.7, 0.7)
+	var yaw_limit := PI if id == "lower" else 0.7
+	connect_joint(id + "_yaw", parent, yaw, pivot, Vector3.UP, -yaw_limit, yaw_limit, false, id != "lower")
 	var upper = body(id + "_upper", pivot, 2.0)
 	attach(upper, path + "/MeshInstance3D", true)
 	connect_joint(id + "_shoulder", yaw, upper, pivot, Vector3.BACK, -1.35, 1.35)
