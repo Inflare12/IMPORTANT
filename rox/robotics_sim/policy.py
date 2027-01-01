@@ -29,6 +29,12 @@ def chassis_local_target(world_position, chassis_position, chassis_basis):
     return basis_columns.T @ delta
 
 
+def verified_pinch(state):
+    """Require contact at both independently monitored gripper fingers."""
+    contacts = state.get("finger_contacts", {}).get("lower", [])
+    return len(contacts) >= 2 and all("RedBlock" in finger for finger in contacts[:2])
+
+
 def run_policy(coordinator, checkpoint, task, max_steps=150):
     from stable_baselines3 import PPO
 
@@ -106,8 +112,8 @@ def run_policy(coordinator, checkpoint, task, max_steps=150):
                 return {"success": True, "reason": "Visual reaching tolerance verified."}
             if task == "navigate" and np.linalg.norm(target_local[[0, 2]]) < 0.8:
                 return {"success": True, "reason": "Visual navigation tolerance verified."}
-            if task == "grasp" and "RedBlock" in state["contacts"]["lower"]:
-                return {"success": True, "reason": "Gripper contact and visual presence verified."}
+            if task == "grasp" and verified_pinch(state) and np.linalg.norm(target_local - tip_local) < 0.18:
+                return {"success": True, "reason": "Both gripper fingers report block contact within grasp tolerance."}
             if task in ("lift", "mobile") and "RedBlock" in state["contacts"]["lower"]:
                 if coordinator.client.request("verify_lift")["lifted"] and coordinator.vision.visible():
                     return {"success": True, "reason": "Lift verified."}
