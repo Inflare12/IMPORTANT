@@ -48,6 +48,14 @@ def audit_training_sources(root: Path) -> ReadinessReport:
         blockers.append("Deployment policy does not consume the same three camera tensors.")
     if "build_policy_observation(state)" not in policy:
         blockers.append("Deployment policy does not use the shared 22-value proprioception contract.")
+    batch_scene = robotics / "training_batch.tscn"
+    batch_environment = robotics / "training_environment.tscn"
+    batch_script = robotics / "training_batch.gd"
+    if not all(path.is_file() for path in (batch_scene, batch_environment, batch_script)):
+        blockers.append("Single-window multi-ROX batch scene files are incomplete.")
+    if "training_batch.tscn" not in train or "self.envs[0].num_envs != count" not in train:
+        blockers.append("Python training launcher does not verify all agents through one Godot process.")
+
     smoke_path = robotics / "camera_training_smoke.json"
     if not smoke_path.is_file():
         blockers.append("Camera training smoke test has not been run and recorded on a real Godot renderer.")
@@ -56,19 +64,24 @@ def audit_training_sources(root: Path) -> ReadinessReport:
             smoke = json.loads(smoke_path.read_text(encoding="utf-8"))
             cameras = smoke["camera_observations"]
             expected = {"top_vision2d", "middle_vision2d", "lower_vision2d"}
-            if smoke.get("status") != "passed" or set(cameras) != expected | {"sb3_policy_forward_pass"}:
-                raise ValueError("missing successful camera evidence")
+            agents = int(smoke.get("agents", 0))
+            if (smoke.get("status") != "passed" or set(cameras) != expected | {"sb3_policy_forward_pass"}
+                    or agents < 2 or smoke.get("single_godot_process") is not True):
+                raise ValueError("missing successful multi-agent, single-process camera evidence")
             for name in expected:
                 item = cameras[name]
                 if item.get("shape") != [64, 64, 3] or item.get("dtype") != "uint8":
                     raise ValueError(f"invalid tensor metadata for {name}")
-                if float(item.get("pixel_std", 0)) < 1.0 or len(item.get("sha256", "")) != 64:
-                    raise ValueError(f"invalid frame evidence for {name}")
+                if (float(item.get("pixel_std", 0)) < 1.0 or len(item.get("sha256", "")) != 64
+                        or int(item.get("agents", 0)) != agents
+                        or int(item.get("unique_agent_frames", 0)) < 2):
+                    raise ValueError(f"invalid per-agent frame evidence for {name}")
             if len({cameras[name]["sha256"] for name in expected}) != 3:
                 raise ValueError("camera streams are not independently rendered")
             policy_check = cameras.get("sb3_policy_forward_pass", {})
             if (policy_check.get("status") != "passed"
-                    or policy_check.get("action_shape") != [1, 20]
+                    or policy_check.get("action_shape") != [agents, 20]
+                    or policy_check.get("agents") != agents
                     or policy_check.get("action_finite") is not True
                     or policy_check.get("environment_step") != "passed"):
                 raise ValueError("SB3 visual-policy forward pass and environment action step are not verified")
