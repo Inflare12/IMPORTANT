@@ -1,5 +1,5 @@
 extends Node
-## Godot RL Agents interface. Observations are privileged simulation state for training.
+## Godot RL Agents interface. Policy inputs are rendered RGB camera tensors and robot proprioception; simulator state is reserved for reward and outcome verification.
 var needs_reset := true
 var done := false
 var reward := 0.0
