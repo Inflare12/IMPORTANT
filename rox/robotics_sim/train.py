@@ -20,7 +20,10 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
 from stable_baselines3.common.vec_env import VecMonitor
 
-from .evaluation import held_out_seeds
+try:
+    from .evaluation import held_out_seeds
+except ImportError:  # Support direct execution: python rox/robotics_sim/train.py
+    from evaluation import held_out_seeds
 
 
 class RoxVecEnv(StableBaselinesGodotEnv):
