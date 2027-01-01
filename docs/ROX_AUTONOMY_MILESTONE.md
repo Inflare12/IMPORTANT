@@ -82,3 +82,8 @@ The non-placement learned runtime now builds its observation through one validat
 ### Post-action verification correction
 
 Learned-policy success checks now request a fresh simulator state after each action. Reach and navigation additionally re-detect the target and recompute its chassis-frame position before checking tolerance; grasp checks fresh two-finger contact and a fresh target/effector distance; lift checks fresh contact, lift verification and visual presence. This removes success decisions based solely on the pre-action observation. It does not resolve the larger privileged-training versus camera-deployment gap, and no performance claim is made.
+
+
+### Held-out evaluation seed isolation
+
+Checkpoint evaluation now requires its training `run_config.json`, chooses an evaluation seed range disjoint from the recorded training environment seeds, and records the exact evaluation seed list in both run configuration and `evaluation.json`. An explicit `--evaluation-seed` can override the default, but overlapping seed ranges are rejected. Pure helper tests cover disjoint ranges, overlap rejection, invalid counts and negative seeds. This makes evaluation setup auditable; it does not itself prove policy performance or camera-only learning.
