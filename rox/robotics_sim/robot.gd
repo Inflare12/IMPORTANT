@@ -237,8 +237,9 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 	attach(upper, path + "/MeshInstance3D", true)
 	connect_joint(id + "_shoulder", yaw, upper, pivot, Vector3.BACK, -1.35, 1.35)
 	var fore = body(id + "_forearm", elbow, 1.5)
-	attach(fore, path + "/LowerArm/MeshInstance3D2")
-	box(fore, Vector3.ZERO, Vector3(fore_length * 0.88,0.07,0.07))
+	# Match the collision shape to the transformed visible mesh. The previous
+	# joint-centred box was offset from the forearm mesh and caused bad contacts.
+	attach(fore, path + "/LowerArm/MeshInstance3D2", true)
 	var wrist = body(id + "_wrist_link", wrist_pos, 0.5)
 	attach(wrist, path + "/LowerArm/Gripper/MeshInstance3D", true)
 	if id == "lower":
