@@ -234,7 +234,8 @@ def main():
     parser.add_argument("--vtuber-llm", action="store_true")
     parser.add_argument("--port", type=int, default=5128)
     parser.add_argument("--memory-root", type=Path, default=ROOT / "rox")
-    parser.add_argument("--policy", type=Path, help="Run a trained simulation policy")
+    parser.add_argument("--policy", type=Path, help="Run one trained simulation policy")
+    parser.add_argument("--policy-dir", type=Path, help="Require task-specific learned checkpoints for physical tasks; never fall back to scripted motion")
     parser.add_argument("--policy-task", choices=["reach","grasp","lift","navigate","mobile"], default="reach")
     parser.add_argument("--task", choices=["cameras", "inspect", "scene", "navigate", "pick", "place"],
                         help="Run a task directly without an LLM")
@@ -272,6 +273,10 @@ def main():
                     else:
                         if args.execute and coordinator.controller.safety.state.value == "disarmed":
                             coordinator.controller.safety.arm(operator_confirmed=True)
+                        if args.policy_dir:
+                        from .learned_tasks import execute_learned_plan
+                        result = execute_learned_plan(plan, coordinator, args.policy_dir)
+                    else:
                         result = execute_plan(plan, coordinator)
                 except Exception as exc:
                     result = {"success": False, "reason": str(exc)}
