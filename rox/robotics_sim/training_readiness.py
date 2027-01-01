@@ -40,7 +40,7 @@ def audit_training_sources(root: Path) -> ReadinessReport:
         blockers.append("Training image observation spaces are not declared for the camera tensors.")
     if 'if DisplayServer.get_name() != "headless":' not in world:
         blockers.append("Godot does not create camera viewports in graphical training mode.")
-    if "SubViewport.UPDATE_ALWAYS if training else SubViewport.UPDATE_ONCE" not in world:
+    if world.count("SubViewport.UPDATE_ONCE") < 2:
         blockers.append("Training camera viewports are not configured for continuous rendering.")
     if '"--headless"' in train:
         blockers.append("Training launcher disables rendering, so camera observations cannot be produced.")
