@@ -91,7 +91,7 @@ func _ready():
 			var viewport := SubViewport.new()
 			viewport.size = Vector2i(maxi(32,int(config.width)),maxi(32,int(config.height)))
 			viewport.world_3d = get_world_3d()
-			viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if training else SubViewport.UPDATE_ONCE
+			viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 			add_child(viewport)
 			var cam := Camera3D.new()
 			cam.fov = float(config.fov)
@@ -138,7 +138,7 @@ func _process(_dt):
 		if Time.get_ticks_msec() >= view.next_ms:
 			if robot.markers.has(id):
 				view.camera.global_transform = robot.markers[id].global_transform
-				view.viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if training else SubViewport.UPDATE_ONCE
+				view.viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 			view.next_ms = Time.get_ticks_msec() + view.interval_ms
 	if training:
 		return
