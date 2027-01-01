@@ -61,6 +61,14 @@ try {
         throw "Camera smoke test failed. Training was not started."
     }
 
+    & $PythonExe -m pytest -q `
+        rox/robotics_sim/test_training_readiness.py `
+        rox/robotics_sim/test_policy.py `
+        rox/robotics_sim/test_evaluation.py
+    if ($LASTEXITCODE -ne 0) {
+        throw "Focused ROX training-contract tests failed. Training was not started."
+    }
+
     $TrainArgs = @(
         "-m", "rox.robotics_sim.train",
         "--godot", $GodotExe,
