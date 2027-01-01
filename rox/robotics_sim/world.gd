@@ -188,8 +188,11 @@ func handle(peer: StreamPeerTCP, req: Dictionary):
 				result = {"reset":false}
 		"verify_lift":
 			# Ground truth is reserved for outcome verification, never target selection.
+			# A height change alone is insufficient: the lower gripper must still contact the block.
+			var lower_contacts: Array = robot.state().get("contacts", {}).get("lower", [])
 			result = {"lifted": target.global_position.y > target_rest_height + 0.12,
-				"height_m":target.global_position.y}
+				"height_m":target.global_position.y,
+				"gripper_contact": lower_contacts.has("RedBlock")}
 			if req.get("diagnostics", false) and "--rox-diagnostics" in OS.get_cmdline_user_args():
 				var local: Vector3 = robot.chassis.to_local(target.global_position)
 				result["chassis_position"] = [local.x,local.y,local.z]
