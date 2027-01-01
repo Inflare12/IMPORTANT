@@ -1,7 +1,11 @@
+import base64
+
+import cv2
 import numpy as np
 import pytest
 
 from .control import Coordinator, joint_limits
+from .perception import Perception
 from .policy import (OBSERVATION_JOINT_ORDER, bounded_target, build_policy_observation,
                      chassis_local_target, verified_pinch)
 
@@ -88,3 +92,20 @@ def test_deployment_observation_rejects_non_finite_joint_state():
     state["joints"]["right_yaw"] = float("nan")
     with pytest.raises(ValueError, match="right_yaw"):
         build_policy_observation(state)
+
+
+def test_policy_camera_observations_are_rgb_uint8_tensors():
+    class CameraClient:
+        def request(self, operation, camera):
+            assert operation == "frame"
+            image = np.zeros((480, 640, 3), dtype=np.uint8)
+            image[:, :, {"top": 0, "middle": 1, "lower": 2}[camera]] = 255
+            ok, encoded = cv2.imencode(".png", image)
+            assert ok
+            return {"camera": camera, "png": base64.b64encode(encoded).decode("ascii")}
+
+    observations = Perception(CameraClient()).policy_observation()
+    assert set(observations) == {"top_vision2d", "middle_vision2d", "lower_vision2d"}
+    for frame in observations.values():
+        assert frame.shape == (64, 64, 3)
+        assert frame.dtype == np.uint8
