@@ -204,25 +204,16 @@ func set_action(action):
 			var key: String = arm+"_"+suffix
 			var j: Dictionary = robot.joints[key]
 			var a := clampf(float(values[i]),-1,1)
-			var active := not focused
-			if focused:
-				active = (task == "coordinate" and arm in ["left","right"]
-					or task in ["reach","grasp","lift","place","mobile"] and arm == "lower"
-					or task == "align" and arm == "lower" and suffix == "yaw")
-				if task == "reach" and suffix in ["grip1","grip2"]:
-					active = false
-			if active:
-				# Policy outputs are bounded joint-velocity intents, not absolute
-				# full-range position jumps. Integrate a small setpoint increment
-				# once per policy action; the physics servo tracks that setpoint.
-				var step := 0.025 if j.get("slider", false) else 0.035
-				joints[key] = clampf(robot.targets[key] + a * step, j.lo, j.hi)
+			# Every policy output remains available in every task. No task-based
+			# joint masks: PPO learns how each actuator contributes to the reward.
+			# Small bounded increments and joint limits are physical protections.
+			var step := 0.025 if j.get("slider", false) else 0.035
+			joints[key] = clampf(robot.targets[key] + a * step, j.lo, j.hi)
 			i += 1
-	# Stationary manipulation tasks must not drive the mobile base. The
-	# navigation policy is the only policy allowed to command wheel motion.
-	var base_active := task in ["navigate", "mobile", "align"]
-	robot.command(joints, {"forward":clamp(float(values[18]),-1,1)*0.25 if base_active and task != "align" else 0.0,
-		"yaw":clamp(float(values[19]),-1,1)*0.25 if base_active else 0.0})
+	# Both base outputs are also learned actions in every task. robot.command()
+	# enforces finite values, speed bounds, joint limits and emergency stop.
+	robot.command(joints, {"forward":clamp(float(values[18]),-1,1)*0.25,
+		"yaw":clamp(float(values[19]),-1,1)*0.25})
 
 func get_reward() -> float:
 	return reward
