@@ -38,3 +38,14 @@ def test_policy_observation_rejects_non_finite_values():
     joints["lower_elbow"] = float("nan")
     with pytest.raises(ValueError, match="non-finite"):
         build_observation([0, 0, 0], [0, 0, 0], joints)
+
+
+def test_python_policy_joint_order_matches_godot_training_order():
+    import re
+    from pathlib import Path
+    from .policy import POLICY_JOINT_ORDER
+
+    source = Path(__file__).with_name("agent.gd").read_text(encoding="utf-8")
+    block = source.split("const POLICY_JOINT_ORDER := [", 1)[1].split("]", 1)[0]
+    godot_order = tuple(re.findall(r'"([a-z0-9_]+)"', block))
+    assert godot_order == POLICY_JOINT_ORDER
