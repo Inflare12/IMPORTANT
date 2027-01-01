@@ -17,7 +17,7 @@ POLICY_JOINT_ORDER = (
 
 
 def build_observation(target_position, effector_position, joints):
-    """Build the exact 24-value observation used by agent.gd during PPO training."""
+    """Build the exact 25-value observation used by agent.gd during PPO training."""
     target = np.asarray(target_position, dtype=np.float32)
     tip = np.asarray(effector_position, dtype=np.float32)
     if target.shape != (3,) or tip.shape != (3,):
@@ -28,7 +28,7 @@ def build_observation(target_position, effector_position, joints):
     obs = np.concatenate((np.clip(target / [5, 3, 5], -1, 1),
                           np.clip(tip / [2, 3, 2], -1, 1),
                           np.clip(values / 1.7, -1, 1))).astype(np.float32)
-    if obs.shape != (24,) or not np.isfinite(obs).all():
+    if obs.shape != (25,) or not np.isfinite(obs).all():
         raise ValueError("Policy observation is invalid or non-finite.")
     return obs
 
