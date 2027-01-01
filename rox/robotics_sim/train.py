@@ -29,32 +29,44 @@ except ImportError:  # Support direct execution: python rox/robotics_sim/train.p
 
 
 class RoxVecEnv(StableBaselinesGodotEnv):
+    """One Godot process containing N isolated ROX scenes and one shared PPO policy."""
+
     def __init__(self, godot: str, count: int, seed: int, task: str, port: int,
                  focused: bool = False, shaped: bool = False):
         self.processes = []
         self.envs = []
-        self.n_parallel = count
+        # One Godot process hosts all AGENT-group environments. The upstream
+        # GodotEnv reads n_agents from the single Sync handshake.
+        self.n_parallel = 1
         self.results = None
         try:
-            for i in range(count):
-                command = [godot, "--path", str(ROOT / "rox"),
-                           "res://robotics_sim/training.tscn",
-                           f"--port={port+i}", f"--env_seed={seed+i}", f"--task={task}"]
-                if focused:
-                    command.append("--focused")
-                if shaped:
-                    command.append("--shaped")
-                proc = subprocess.Popen(command, stdout=subprocess.DEVNULL)
-                self.processes.append(proc)
-                # The upstream client listens for the Godot process to connect.
-                self.envs.append(GodotEnv(env_path=None, port=port+i, convert_action_space=True))
-                actual_task = self.envs[-1].call("get_task")[0]
-                if actual_task != task:
-                    raise RuntimeError(f"Godot started task {actual_task!r}, expected {task!r}.")
-                if bool(self.envs[-1].call("get_focused")[0]) != focused:
-                    raise RuntimeError("Godot started with the wrong control mode.")
-                if bool(self.envs[-1].call("get_shaped")[0]) != shaped:
-                    raise RuntimeError("Godot started with the wrong reward mode.")
+            scene = ("res://robotics_sim/training_batch.tscn" if count > 1
+                     else "res://robotics_sim/training.tscn")
+            command = [godot, "--path", str(ROOT / "rox"), scene,
+                       f"--port={port}", f"--env_seed={seed}",
+                       f"--task={task}", f"--count={count}"]
+            if focused:
+                command.append("--focused")
+            if shaped:
+                command.append("--shaped")
+            proc = subprocess.Popen(command, stdout=subprocess.DEVNULL)
+            self.processes.append(proc)
+            # A single connection reports count agents from the one Sync node.
+            self.envs.append(GodotEnv(env_path=None, port=port, convert_action_space=True))
+            if self.envs[0].num_envs != count:
+                raise RuntimeError(
+                    f"Godot exposed {self.envs[0].num_envs} agents; expected {count}. "
+                    "The batch scene and Sync group do not match."
+                )
+            actual_tasks = self.envs[0].call("get_task")
+            actual_focused = self.envs[0].call("get_focused")
+            actual_shaped = self.envs[0].call("get_shaped")
+            if any(value != task for value in actual_tasks):
+                raise RuntimeError(f"Not all ROX agents started task {task!r}: {actual_tasks}")
+            if any(bool(value) != focused for value in actual_focused):
+                raise RuntimeError("At least one ROX agent started with the wrong control mode.")
+            if any(bool(value) != shaped for value in actual_shaped):
+                raise RuntimeError("At least one ROX agent started with the wrong reward mode.")
             self._check_valid_action_space()
         except BaseException:
             self.close()
@@ -63,8 +75,7 @@ class RoxVecEnv(StableBaselinesGodotEnv):
     @staticmethod
     def _normalise_observation(observation):
         # Godot RL Agents may decode Box observations as float64 even when the
-        # declared policy contract is float32. Keep the proprioception contract
-        # identical for PPO training, smoke tests, and evaluation.
+        # declared policy contract is float32. Keep PPO's contract consistent.
         if isinstance(observation, dict) and "obs" in observation:
             values = np.asarray(observation["obs"], dtype=np.float32)
             if not np.isfinite(values).all():
@@ -81,8 +92,15 @@ class RoxVecEnv(StableBaselinesGodotEnv):
         return self._normalise_observation(observation), rewards, dones, infos
 
     def seed(self, seed=None):
-        # Godot seeds are set at process launch.
+        # Per-agent seeds are assigned inside the batch scene at instantiation.
         return [seed + i if seed is not None else None for i in range(self.num_envs)]
+
+    def get_successes(self):
+        """Return one independently tracked success flag for every ROX instance."""
+        values = []
+        for env in self.envs:
+            values.extend(bool(value) for value in env.call("get_success"))
+        return values
 
     def close(self):
         for env in self.envs:
@@ -125,7 +143,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--godot", default=os.getenv("ROX_GODOT_BIN", "godot"))
     parser.add_argument("--task", choices=["reach", "grasp", "lift", "place", "coordinate", "align", "navigate", "mobile"], default="reach")
-    parser.add_argument("--count", type=int, default=1)
+    parser.add_argument("--count", type=int, default=1, help="Number of ROX agents in one Godot window; values above 1 use the batch scene.")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--port", type=int, default=11008)
     parser.add_argument("--steps", type=int, default=2048)
@@ -137,14 +155,12 @@ def main():
     parser.add_argument("--focused", action="store_true", help="Restrict actions to joints used by this task")
     parser.add_argument("--shaped", action="store_true", help="Add height and pinch rewards for lift tasks")
     parser.add_argument("--diagnostic-privileged-training", action="store_true", help="Explicitly allow diagnostic-only training despite readiness blockers.")
-    parser.add_argument("--camera-smoke", action="store_true", help="Launch one graphical Godot environment and verify all three camera tensors; does not train.")
+    parser.add_argument("--camera-smoke", action="store_true", help="Launch the requested number of ROX agents in one graphical Godot window and verify every camera tensor; does not train.")
     args = parser.parse_args()
     if args.count < 1 or args.steps < 1 or args.episodes < 1:
         parser.error("Counts and steps must be positive.")
     if args.camera_smoke:
-        if args.count != 1:
-            parser.error("Camera smoke test requires --count 1.")
-        smoke_env = RoxVecEnv(args.godot, 1, args.seed, args.task, args.port)
+        smoke_env = RoxVecEnv(args.godot, args.count, args.seed, args.task, args.port)
         try:
             camera_obs = smoke_env.reset()
             expected_keys = {"top_vision2d", "middle_vision2d", "lower_vision2d"}
@@ -153,21 +169,27 @@ def main():
             camera_report = {}
             for key in sorted(expected_keys):
                 frame = np.asarray(camera_obs[key])
-                if frame.shape != (1, 64, 64, 3) or frame.dtype != np.uint8:
-                    parser.error(f"{key} has invalid shape or dtype: {frame.shape}, {frame.dtype}.")
-                spread = float(np.std(frame))
-                if not np.isfinite(spread) or spread < 1.0:
-                    parser.error(f"{key} appears blank or unrendered (pixel standard deviation {spread:.3f}).")
+                if frame.shape != (args.count, 64, 64, 3) or frame.dtype != np.uint8:
+                    parser.error(f"{key} has invalid batch shape or dtype: {frame.shape}, {frame.dtype}.")
+                spreads = [float(np.std(frame[index])) for index in range(args.count)]
+                if any(not np.isfinite(value) or value < 1.0 for value in spreads):
+                    parser.error(f"{key} contains a blank or unrendered agent camera: {spreads}.")
+                frame_hashes = [__import__("hashlib").sha256(frame[index].tobytes()).hexdigest()
+                                for index in range(args.count)]
+                if args.count > 1 and len(set(frame_hashes)) < 2:
+                    parser.error(f"{key} returned identical frames for every agent; per-agent cameras are not verified.")
                 camera_report[key] = {
                     "shape": list(frame.shape[1:]),
                     "dtype": str(frame.dtype),
-                    "pixel_std": spread,
+                    "pixel_std": min(spreads),
                     "sha256": __import__("hashlib").sha256(frame.tobytes()).hexdigest(),
+                    "agents": args.count,
+                    "unique_agent_frames": len(set(frame_hashes)),
                 }
             if len({camera_report[key]["sha256"] for key in sorted(expected_keys)}) != 3:
                 parser.error("The three camera streams are identical; camera pose/update integration is not verified.")
             proprio = np.asarray(camera_obs.get("obs"))
-            if proprio.shape != (1, 22) or proprio.dtype != np.float32 or not np.isfinite(proprio).all():
+            if proprio.shape != (args.count, 22) or proprio.dtype != np.float32 or not np.isfinite(proprio).all():
                 parser.error(f"Invalid 22-value proprioception tensor: {proprio.shape}, {proprio.dtype}.")
             if smoke_env.action_space.shape != (20,):
                 parser.error(f"Invalid continuous action space: {smoke_env.action_space}.")
@@ -181,7 +203,7 @@ def main():
             policy_obs = smoke_model.env.reset()
             policy_action, _ = smoke_model.predict(policy_obs, deterministic=False)
             policy_action = np.asarray(policy_action)
-            if policy_action.shape != (1, 20) or not np.isfinite(policy_action).all():
+            if policy_action.shape != (args.count, 20) or not np.isfinite(policy_action).all():
                 parser.error(f"SB3 policy produced an invalid action tensor: {policy_action.shape}.")
             next_obs, _, _, _ = smoke_model.env.step(policy_action)
             for key in expected_keys:
@@ -193,6 +215,7 @@ def main():
                 "action_shape": list(policy_action.shape),
                 "action_finite": True,
                 "environment_step": "passed",
+                "agents": args.count,
             }
         finally:
             smoke_env.close()
@@ -200,6 +223,8 @@ def main():
         marker_path.write_text(json.dumps({
             "status": "passed",
             "task": args.task,
+            "agents": args.count,
+            "single_godot_process": True,
             "seed": args.seed,
             "godot_executable": str(args.godot),
             "camera_observations": camera_report,
@@ -261,6 +286,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     (args.output / "run_config.json").write_text(json.dumps({"task": args.task,
         "focused": args.focused, "shaped": args.shaped, "seed": args.seed, "environments": args.count,
+        "godot_processes": 1, "scene": "training_batch.tscn" if args.count > 1 else "training.tscn",
         "evaluation_seeds": evaluation_seed_values,
         "resumed_from": str(args.resume) if args.resume else None,
         "diagnostic_privileged_training": bool(args.diagnostic_privileged_training),
@@ -281,7 +307,7 @@ def main():
                     if done:
                         completed.append(float(returns[i]))
                         if len(completed) <= args.episodes:
-                            successes += int(env.venv.envs[i].call("get_success")[0])
+                            successes += int(env.venv.get_successes()[i])
                         returns[i] = 0
             (args.output / "evaluation.json").write_text(json.dumps({
                 "task": args.task, "seed": env_seed, "evaluation_seeds": evaluation_seed_values, "returns": completed[:args.episodes],
