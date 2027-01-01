@@ -261,7 +261,9 @@ def main():
                     if task == "unsupported":
                         result = {"success": False, "reason": "Requested task is unsupported."}
                     elif task == "respond":
-                        result = {"success": True, "reason": plan["reply"]}
+                        # Conversation is not a physical task and must not look like a
+                        # successful robot action in terminal output.
+                        result = {"type": "conversation", "reason": plan["reply"]}
                     else:
                         if args.execute and coordinator.controller.safety.state.value == "disarmed":
                             coordinator.controller.safety.arm(operator_confirmed=True)
