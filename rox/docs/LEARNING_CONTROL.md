@@ -100,3 +100,11 @@ Build the shared observation/action contract and parity tests first. Then run a 
 - Conversation responses are labelled separately from physical task results, so a conversational reply cannot be mistaken for a successful robot action.
 - Shutdown now reports a failed simulator-stop acknowledgement without replacing the original task result with a second traceback. A warning still means stop could not be confirmed.
 - The normal assistant path still uses the deterministic controller in `control.py`. No claim of learned autonomous pickup is made until a trained policy is connected and passes held-out evaluation.
+
+
+## Learned-policy execution guardrails (2027-01-01)
+
+- The PPO runner no longer drives the base with a hand-written staging trajectory before a focused reach/grasp/lift policy. If the target is outside that checkpoint's training region, execution stops without repositioning.
+- Checkpoint observation and action dimensions are checked before motion. The supported deployment contract is 25 observations and 20 continuous actions.
+- `place` training currently adds four goal/progress features (29 observations). Its checkpoint is rejected by deployment until the goal-aware observation is implemented and parity-tested. It must not fail later through an opaque model shape error.
+- These checks do not make ROX autonomous or establish policy quality. A checkpoint still needs actual training, held-out evaluation, and a documented success rate before being called capable.
