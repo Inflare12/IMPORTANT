@@ -62,7 +62,7 @@ func _ready():
 		box(torso, Vector3(0,0.5,z), Vector3(0.85,0.96,0.07))
 	box(torso, Vector3(0,0.035,0), Vector3(0.85,0.07,0.85))
 	box(torso, Vector3(0,1.17,0), Vector3(0.85,0.34,0.85))
-	connect_joint("torso", chassis, torso, Vector3(0,0.5,0), Vector3.UP, -1.2, 1.2)
+	connect_joint("torso", chassis, torso, Vector3(0,0.5,0), Vector3.UP, -PI, PI, false, false)
 	make_arm("right", torso, "Robot/Chasis/Torso/Head/RightArmBase/UpperArm", Vector3(0.025,1.676,-0.63), 0.368)
 	make_arm("left", torso, "Robot/Chasis/Torso/Head/LeftArmBase/UpperArm", Vector3(0.025,1.689,0.629), 0.368)
 	attach(chassis, "Robot/Chasis/LowerArmBase/MeshInstance3D")
@@ -169,14 +169,14 @@ func attach(b: RigidBody3D, path: String, collision := false):
 		box(b, bounds.get_center(), bounds.size.max(Vector3.ONE * 0.015))
 
 func connect_joint(id: String, a: RigidBody3D, b: RigidBody3D, pos: Vector3, axis: Vector3,
-		lo: float, hi: float, wheel := false):
+		lo: float, hi: float, wheel := false, use_limit := true):
 	var h := HingeJoint3D.new()
 	add_child(h)
 	var orientation := Basis(Quaternion(Vector3.BACK, axis))
 	h.global_transform = global_transform * Transform3D(orientation, pos)
 	h.node_a = h.get_path_to(a)
 	h.node_b = h.get_path_to(b)
-	h.set_flag(HingeJoint3D.FLAG_USE_LIMIT, not wheel)
+	h.set_flag(HingeJoint3D.FLAG_USE_LIMIT, use_limit and not wheel)
 	h.set_flag(HingeJoint3D.FLAG_ENABLE_MOTOR, true)
 	var impulse := 0.025 if id.contains("grip") else (1.5 if wheel else 2.0)
 	h.set_param(HingeJoint3D.PARAM_MOTOR_MAX_IMPULSE, impulse)
