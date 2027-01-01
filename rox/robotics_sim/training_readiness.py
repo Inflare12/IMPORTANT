@@ -64,6 +64,14 @@ def audit_training_sources(root: Path) -> ReadinessReport:
                     raise ValueError(f"invalid tensor metadata for {name}")
                 if float(item.get("pixel_std", 0)) < 1.0 or len(item.get("sha256", "")) != 64:
                     raise ValueError(f"invalid frame evidence for {name}")
+            if len({cameras[name]["sha256"] for name in expected}) != 3:
+                raise ValueError("camera streams are not independently rendered")
+            policy_check = cameras.get("sb3_policy_forward_pass", {})
+            if (policy_check.get("status") != "passed"
+                    or policy_check.get("action_shape") != [1, 20]
+                    or policy_check.get("action_finite") is not True
+                    or policy_check.get("environment_step") != "passed"):
+                raise ValueError("SB3 visual-policy forward pass and environment action step are not verified")
         except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
             blockers.append(f"Camera smoke evidence is invalid: {exc}")
 
