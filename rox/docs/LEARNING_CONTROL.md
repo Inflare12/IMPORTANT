@@ -133,3 +133,13 @@ Preserve the existing `rox.tscn` source meshes and scene hierarchy while changin
 the articulated physics reconstruction; validate joint clearance, camera view,
 storage access, and collision behavior before treating the redesign as complete.
 
+## Capsule rotation implementation
+
+The articulated simulator now gives the capsule-to-chassis hinge an unrestricted
+physical rotation instead of the previous +/-1.2 radian hinge limit. The command
+interface still accepts a bounded orientation target in the range [-PI, PI], while
+the hinge itself is not stopped at that range boundary. This provides access to
+every heading without changing the source scene meshes. The side-mounted lower
+arm remains a separate geometry-and-clearance change; it must be tested against
+the storage opening before being considered complete.
+
