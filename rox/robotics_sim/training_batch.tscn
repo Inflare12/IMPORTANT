@@ -1,0 +1,12 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://robotics_sim/training_batch.gd" id="1"]
+[ext_resource type="Script" path="res://robotics_sim/upstream/sync.gd" id="2"]
+
+[node name="ROXBatchTraining" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Sync" type="Node" parent="."]
+process_physics_priority = 10
+script = ExtResource("2")
+action_repeat = 4
