@@ -60,6 +60,26 @@ class RoxVecEnv(StableBaselinesGodotEnv):
             self.close()
             raise
 
+    @staticmethod
+    def _normalise_observation(observation):
+        # Godot RL Agents may decode Box observations as float64 even when the
+        # declared policy contract is float32. Keep the proprioception contract
+        # identical for PPO training, smoke tests, and evaluation.
+        if isinstance(observation, dict) and "obs" in observation:
+            values = np.asarray(observation["obs"], dtype=np.float32)
+            if not np.isfinite(values).all():
+                raise RuntimeError("Godot returned non-finite proprioception values.")
+            observation = dict(observation)
+            observation["obs"] = values
+        return observation
+
+    def reset(self):
+        return self._normalise_observation(super().reset())
+
+    def step_wait(self):
+        observation, rewards, dones, infos = super().step_wait()
+        return self._normalise_observation(observation), rewards, dones, infos
+
     def seed(self, seed=None):
         # Godot seeds are set at process launch.
         return [seed + i if seed is not None else None for i in range(self.num_envs)]
