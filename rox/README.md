@@ -74,6 +74,16 @@ python -m rox.app
 python -m pytest -q
 ```
 
+### Learned-policy simulator mode
+
+To prevent deterministic task scripts from being used for physical tasks, pass `--policy-dir` with trained PPO checkpoints:
+
+```text
+python -m rox.robotics_sim.assistant --execute --policy-dir path/to/checkpoints
+```
+
+The directory must contain `navigate.zip` for navigation and both `grasp.zip` and `lift.zip` for pickup. Each checkpoint must match the existing 25-value observation / 20-value action contract. Missing checkpoints fail closed. Placement has no learned deployment yet and is rejected in this mode; there is no scripted fallback. `cameras`, `inspect`, and `scene` remain observation-only operations. This mode is an integration path, not evidence that suitable trained checkpoints exist or have passed evaluation.
+
 The desktop application uses Python + PySide6. The runtime is intentionally biased toward measurable engineering actions rather than a chatbot-only experience.
 
 See:
