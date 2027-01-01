@@ -1,0 +1,14 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://robotics_sim/world.gd" id="1"]
+[ext_resource type="Script" path="res://robotics_sim/agent.gd" id="2"]
+
+[node name="ROXEnvironment" type="Node3D"]
+script = ExtResource("1")
+training = true
+spectator_camera = false
+create_scene_lighting = false
+
+[node name="Agent" type="Node" parent="." groups=["AGENT"]]
+process_physics_priority = -20
+script = ExtResource("2")
