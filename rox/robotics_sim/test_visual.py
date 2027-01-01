@@ -38,6 +38,10 @@ def test_visual_manipulation(task):
         assert len({f["png"] for f in frames}) == 3
         assert [f["camera"] for f in frames] == ["top", "middle", "lower"]
         coordinator = Coordinator(client, execute=True)
+        if task == "place":
+            picked = coordinator.run("pick", timeout=55)
+            assert picked["success"], picked
+            assert picked["height_m"] > .20
         result = coordinator.run(task, timeout=55)
         assert result["success"], result
         if task == "pick":
