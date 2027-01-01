@@ -10,6 +10,9 @@ var server := TCPServer.new()
 var peers: Array = []
 var buffers := {}
 @export var training := false
+@export var spectator_camera := true
+@export var create_scene_lighting := true
+@export var environment_seed_offset := 0
 @export var camera_settings := {
 	"top":{"width":640,"height":480,"fps":15,"fov":70.0},
 	"middle":{"width":640,"height":480,"fps":15,"fov":70.0},
@@ -22,27 +25,29 @@ func _ready():
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--rox-train":
 			training = true
-	rng.seed = 1
+	var seed_value := 1
 	for arg in OS.get_cmdline_args():
 		if arg.begins_with("--env_seed="):
-			rng.seed = int(arg.get_slice("=", 1))
+			seed_value = int(arg.get_slice("=", 1))
+	rng.seed = seed_value + environment_seed_offset
 	make_static(Vector3(0,-0.1,0), Vector3(24,0.2,24), Color(0.38,0.42,0.46))
 	for pos in [Vector3(-5,0.5,0),Vector3(5,0.5,0),Vector3(0,0.5,-5),Vector3(0,0.5,5)]:
 		var size := Vector3(0.15,1,10) if pos.x != 0 else Vector3(10,1,0.15)
 		make_static(pos, size, Color(0.24,0.29,0.32))
-	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-55,-35,0)
-	light.shadow_enabled = true
-	add_child(light)
-	var env := WorldEnvironment.new()
-	var e := Environment.new()
-	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color(0.56,0.65,0.74)
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color.WHITE
-	e.ambient_light_energy = 0.5
-	env.environment = e
-	add_child(env)
+	if create_scene_lighting:
+		var light := DirectionalLight3D.new()
+		light.rotation_degrees = Vector3(-55,-35,0)
+		light.shadow_enabled = true
+		add_child(light)
+		var env := WorldEnvironment.new()
+		var e := Environment.new()
+		e.background_mode = Environment.BG_COLOR
+		e.background_color = Color(0.56,0.65,0.74)
+		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		e.ambient_light_color = Color.WHITE
+		e.ambient_light_energy = 0.5
+		env.environment = e
+		add_child(env)
 	robot = Node3D.new()
 	robot.set_script(ROBOT)
 	robot.name = "ROX"
@@ -74,9 +79,10 @@ func _ready():
 			target.position = Vector3(-1.08,1.65,z)
 			target_rest_height = 1.65
 	add_child(target)
-	var overview := Camera3D.new()
-	add_child(overview)
-	overview.position = Vector3(-4,3.2,4)
+	if spectator_camera:
+		var overview := Camera3D.new()
+		add_child(overview)
+		overview.position = Vector3(-4,3.2,4)
 	overview.look_at(Vector3(-0.5,1,0))
 	overview.current = true
 	if DisplayServer.get_name() != "headless":
