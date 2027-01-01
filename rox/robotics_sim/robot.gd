@@ -379,8 +379,9 @@ func state() -> Dictionary:
 					contacts[id].append(str(other.name))
 					finger_contacts[id][f-1].append(str(other.name))
 	var pos := chassis.global_position
+	var basis := chassis.global_basis
 	return {"joints": angles, "effectors":tips, "contacts":contacts, "finger_contacts":finger_contacts, "stopped": stopped, "blocked":blocked,
-		"position":[pos.x,pos.y,pos.z], "estop":estop_latched}
+		"position":[pos.x,pos.y,pos.z], "basis":[[basis.x.x,basis.x.y,basis.x.z], [basis.y.x,basis.y.y,basis.y.z], [basis.z.x,basis.z.y,basis.z.z]], "estop":estop_latched}
 
 func collision_count() -> int:
 	var count := 0
