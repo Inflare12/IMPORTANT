@@ -57,7 +57,8 @@ class Coordinator:
         self.depth_estimate = self.vision.estimate_depth(detections)
         if not detections:
             return None
-        return min(detections, key=lambda d: (d.camera != "middle", d.uncertainty_m))
+        # Prefer the lowest calibrated position uncertainty; use the middle camera only to break ties.
+        return min(detections, key=lambda d: (d.uncertainty_m, d.camera != "middle"))
 
     def run(self, task: str, timeout: float = 25) -> dict:
         if task not in ("cameras", "inspect", "scene", "navigate", "pick", "place"):
