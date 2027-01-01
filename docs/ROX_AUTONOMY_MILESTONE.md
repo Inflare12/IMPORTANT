@@ -72,3 +72,8 @@ The assistant executor now fails closed for `navigate`, `pick`, and `place`: it 
 ### Grasp verification correction
 
 The learned runtime now accepts a `grasp` task only when both independently monitored lower-gripper fingers report contact with the block and the visual target-to-effector distance is within 0.18 m. One-finger contact is not treated as a successful grasp. Regression tests cover one-sided, missing, and non-block contact. These tests are committed but have not yet been executed in the Godot/Python project environment.
+
+
+### Deployment observation contract
+
+The non-placement learned runtime now builds its observation through one validated function: 3 normalized target coordinates, 3 normalized lower-effector coordinates, then 19 normalized joint values in the same order as `agent.gd:get_obs()` (torso, right arm, left arm, lower arm). The runtime rejects non-finite state and checkpoint shape mismatches. Regression tests cover ordering/shape, clipping and invalid joint values. The Godot `place` training task adds four goal/state values (29 total), while the current camera-grounded runtime remains a 25-value contract and explicitly rejects that checkpoint rather than silently feeding an incompatible vector. Learned placement therefore remains unsupported in deployment.
