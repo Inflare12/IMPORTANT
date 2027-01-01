@@ -169,7 +169,9 @@ def main():
     (args.output / "run_config.json").write_text(json.dumps({"task": args.task,
         "focused": args.focused, "shaped": args.shaped, "seed": args.seed, "environments": args.count,
         "evaluation_seeds": evaluation_seed_values,
-        "resumed_from": str(args.resume) if args.resume else None,\n        "diagnostic_privileged_training": bool(args.diagnostic_privileged_training),\n        "training_readiness": "BLOCKED" if readiness.blockers else "READY"}, indent=2), encoding="utf-8")
+        "resumed_from": str(args.resume) if args.resume else None,
+        "diagnostic_privileged_training": bool(args.diagnostic_privileged_training),
+        "training_readiness": "BLOCKED" if readiness.blockers else "READY"}, indent=2), encoding="utf-8")
     env = VecMonitor(RoxVecEnv(args.godot, args.count, env_seed, args.task, args.port, args.focused, args.shaped))
     try:
         if args.evaluate:
