@@ -12,6 +12,8 @@ var stopped := true
 var estop_latched := false
 var last_command_ms := 0
 var visuals: Dictionary = {}
+var model_poses: Dictionary = {}
+var arm_lengths: Dictionary = {}
 var initial: Dictionary = {}
 var blocked: Array = []
 
@@ -19,6 +21,11 @@ func _ready():
 	var source = MODEL.instantiate()
 	add_child(source)
 	source.hide()
+	# Cache the original model's node transforms before building the physics rig.
+	# All cached poses are expressed in the ROX root coordinate frame.
+	for node in source.find_children("*", "Node3D", true, false):
+		var node_path: String = str(source.get_path_to(node))
+		model_poses[node_path] = global_transform.affine_inverse() * node.global_transform
 	for mesh in source.find_children("*", "MeshInstance3D", true, false):
 		var path: String = str(source.get_path_to(mesh))
 		visuals[path] = {"mesh": mesh.mesh, "pose": global_transform.affine_inverse() * mesh.global_transform,
@@ -63,10 +70,10 @@ func _ready():
 	box(torso, Vector3(0,0.035,0), Vector3(0.85,0.07,0.85))
 	box(torso, Vector3(0,1.17,0), Vector3(0.85,0.34,0.85))
 	connect_joint("torso", chassis, torso, Vector3(0,0.5,0), Vector3.UP, -1.2, 1.2)
-	make_arm("right", torso, "Robot/Chasis/Torso/Head/RightArmBase/UpperArm", Vector3(0.025,1.676,-0.63), 0.368)
-	make_arm("left", torso, "Robot/Chasis/Torso/Head/LeftArmBase/UpperArm", Vector3(0.025,1.689,0.629), 0.368)
+	make_arm("right", torso, "Robot/Chasis/Torso/Head/RightArmBase/UpperArm")
+	make_arm("left", torso, "Robot/Chasis/Torso/Head/LeftArmBase/UpperArm")
 	attach(chassis, "Robot/Chasis/LowerArmBase/MeshInstance3D")
-	make_arm("lower", chassis, "Robot/Chasis/LowerArmBase/UpperArm", Vector3(-0.333,0.212,-0.292), 0.4)
+	make_arm("lower", chassis, "Robot/Chasis/LowerArmBase/UpperArm")
 	# Adjacent links share a joint and must not collide with one another.
 	var keys := parts.keys()
 	for i in range(keys.size()):
@@ -189,18 +196,27 @@ func connect_joint(id: String, a: RigidBody3D, b: RigidBody3D, pos: Vector3, axi
 		"lo": lo, "hi": hi, "wheel": wheel}
 	targets[id] = 0.0
 
-func make_arm(id: String, parent: RigidBody3D, path: String, pivot: Vector3, length: float):
+func make_arm(id: String, parent: RigidBody3D, path: String):
+	if not model_poses.has(path) or not model_poses.has(path + "/LowerArm") or not model_poses.has(path + "/LowerArm/Gripper"):
+		push_error("ROX model is missing arm anchor transforms: " + path)
+		return
+	var pivot: Vector3 = model_poses[path].origin
+	var elbow: Vector3 = model_poses[path + "/LowerArm"].origin
+	var wrist_pos: Vector3 = model_poses[path + "/LowerArm/Gripper"].origin
+	var upper_length: float = pivot.distance_to(elbow)
+	var fore_length: float = elbow.distance_to(wrist_pos)
+	if upper_length < 0.05 or fore_length < 0.05:
+		push_error("ROX model has invalid link lengths for arm: " + id)
+		return
+	arm_lengths[id] = {"upper": upper_length, "fore": fore_length}
 	var yaw = body(id + "_yaw_link", pivot, 0.6)
 	connect_joint(id + "_yaw", parent, yaw, pivot, Vector3.UP, -0.7, 0.7)
 	var upper = body(id + "_upper", pivot, 2.0)
 	attach(upper, path + "/MeshInstance3D", true)
 	connect_joint(id + "_shoulder", yaw, upper, pivot, Vector3.BACK, -1.35, 1.35)
-	var elbow := pivot + Vector3(-length,0,0)
 	var fore = body(id + "_forearm", elbow, 1.5)
 	attach(fore, path + "/LowerArm/MeshInstance3D2")
-	var fore_length := 0.39 if id == "lower" else 0.62
-	box(fore, Vector3(-fore_length/2,0,0), Vector3(fore_length-0.06,0.07,0.07))
-	var wrist_pos := elbow + Vector3(-0.39 if id == "lower" else -0.62,0,0)
+	box(fore, Vector3.ZERO, Vector3(fore_length * 0.88,0.07,0.07))
 	var wrist = body(id + "_wrist_link", wrist_pos, 0.5)
 	attach(wrist, path + "/LowerArm/Gripper/MeshInstance3D", true)
 	if id == "lower":
@@ -397,8 +413,8 @@ func solve_ik(arm: String, target: Vector3) -> Dictionary:
 	var parent: RigidBody3D = joints[arm + "_yaw"].a
 	var pivot: Vector3 = parts[arm + "_yaw_link"].global_position
 	var v: Vector3 = parent.global_basis.inverse() * (target - pivot)
-	var l1 := 0.4 if arm == "lower" else 0.368
-	var l2 := 0.39 if arm == "lower" else 0.62
+	var l1: float = arm_lengths[arm].upper
+	var l2: float = arm_lengths[arm].fore
 	var r := Vector2(v.x, v.z).length() - (0.15 if arm == "lower" else 0.21)
 	var d := (r*r + v.y*v.y - l1*l1 - l2*l2) / (2*l1*l2)
 	if abs(d) > 1.005:
@@ -428,8 +444,8 @@ func forward_kinematics(arm: String, values: Dictionary) -> Dictionary:
 	var shoulder := Basis(Vector3.BACK, float(values[arm+"_shoulder"]))
 	var elbow := Basis(Vector3.BACK, float(values[arm+"_elbow"]))
 	var wrist := Basis(Vector3.BACK, float(values[arm+"_wrist"]))
-	var l1 := 0.4 if arm == "lower" else 0.368
-	var l2 := 0.39 if arm == "lower" else 0.62
+	var l1: float = arm_lengths[arm].upper
+	var l2: float = arm_lengths[arm].fore
 	var tip := 0.15 if arm == "lower" else 0.21
 	var offset: Vector3 = yaw * (shoulder * Vector3.LEFT * l1
 		+ shoulder * elbow * Vector3.LEFT * l2
