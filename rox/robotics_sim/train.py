@@ -344,6 +344,9 @@ def main():
         else:
             model = (PPO.load(args.resume, env=env, verbose=1) if args.resume else
                      PPO("MultiInputPolicy", env, n_steps=32, batch_size=32, seed=args.seed, verbose=1))
+            # Preserve the randomly initialized policy before any PPO updates.
+            # This is the true untrained baseline for a paired held-out evaluation.
+            model.save(args.output / "initial_policy")
             # Capture actual neural parameters so the run can prove PPO updated them.
             parameters_before = [parameter.detach().cpu().clone()
                                  for parameter in model.policy.parameters()]
@@ -369,6 +372,7 @@ def main():
                 "completed_timesteps": int(model.num_timesteps),
                 "policy_parameter_delta_l2": parameter_delta_l2,
                 "checkpoint": "policy.zip",
+                "untrained_baseline": "initial_policy.zip",
                 "metrics": "rollouts.jsonl",
             }, indent=2), encoding="utf-8")
             print(f"PPO weight update verified: L2 delta={parameter_delta_l2:.8g}")
