@@ -1,4 +1,4 @@
-"""Fail-closed checks for the ROX training/deployment observation contract."""
+"""Fail-closed checks for the ROX camera-grounded training/deployment contract."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -11,21 +11,43 @@ class ReadinessReport:
     blockers: tuple[str, ...]
 
 
+def _function_source(source: str, name: str) -> str:
+    marker = f"func {name}("
+    start = source.find(marker)
+    if start < 0:
+        return ""
+    end = source.find("\nfunc ", start + len(marker))
+    return source[start:] if end < 0 else source[start:end]
+
+
 def audit_training_sources(root: Path) -> ReadinessReport:
-    """Reject training while the Godot agent exposes privileged state or lacks cameras."""
+    """Check source-level sensor parity; runtime smoke-test evidence is still required."""
     robotics = root / "rox" / "robotics_sim"
     agent = (robotics / "agent.gd").read_text(encoding="utf-8")
     world = (robotics / "world.gd").read_text(encoding="utf-8")
-    training_scene = (robotics / "training.tscn").read_text(encoding="utf-8")
+    train = (robotics / "train.py").read_text(encoding="utf-8")
+    policy = (robotics / "policy.py").read_text(encoding="utf-8")
+    observation = _function_source(agent, "get_obs")
+    observation_space = _function_source(agent, "get_obs_space")
     blockers: list[str] = []
 
-    if "world.target.global_position" in agent and "func get_obs()" in agent:
-        blockers.append("Training observations read the target's privileged simulator position.")
-    if "robot.effectors[\"lower\"].global_position" in agent and "func get_obs()" in agent:
-        blockers.append("Training observations read simulator effector coordinates instead of the deployment sensor contract.")
-    if "if not training and DisplayServer.get_name() != \"headless\"" in world:
-        blockers.append("Training mode does not create camera viewports.")
-    if "training = true" not in training_scene:
-        blockers.append("The training scene no longer declares its expected training mode; review the scene contract.")
+    if "world.target.global_position" in observation or "world.target" in observation:
+        blockers.append("Policy observations still expose privileged target simulator state.")
+    if "POLICY_CAMERAS" not in agent or "_camera_policy_image(camera)" not in observation:
+        blockers.append("Training policy observations do not include rendered camera pixels.")
+    if "vision2d" not in observation_space or "POLICY_IMAGE_SIZE" not in observation_space:
+        blockers.append("Training image observation spaces are not declared for the camera tensors.")
+    if 'if DisplayServer.get_name() != "headless":' not in world:
+        blockers.append("Godot does not create camera viewports in graphical training mode.")
+    if "SubViewport.UPDATE_ALWAYS if training else SubViewport.UPDATE_ONCE" not in world:
+        blockers.append("Training camera viewports are not configured for continuous rendering.")
+    if '"--headless"' in train:
+        blockers.append("Training launcher disables rendering, so camera observations cannot be produced.")
+    if "coordinator.vision.policy_observation()" not in policy:
+        blockers.append("Deployment policy does not consume the same three camera tensors.")
+    if "build_policy_observation(state)" not in policy:
+        blockers.append("Deployment policy does not use the shared 22-value proprioception contract.")
+    if not (robotics / "camera_training_smoke.json").is_file():
+        blockers.append("Camera training smoke test has not been run and recorded on a real Godot renderer.")
 
     return ReadinessReport(not blockers, tuple(blockers))
