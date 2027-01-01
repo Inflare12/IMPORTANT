@@ -188,7 +188,9 @@ func connect_joint(id: String, a: RigidBody3D, b: RigidBody3D, pos: Vector3, axi
 	h.node_b = h.get_path_to(b)
 	h.set_flag(HingeJoint3D.FLAG_USE_LIMIT, not wheel)
 	h.set_flag(HingeJoint3D.FLAG_ENABLE_MOTOR, true)
-	var impulse := 0.025 if id.contains("grip") else (1.5 if wheel else 2.0)
+	# Keep arm impulses modest; wheel drive retains its separate chassis
+	# authority. High arm impulses amplify policy exploration into violent motion.
+	var impulse := 0.025 if id.contains("grip") else (1.5 if wheel else 0.65)
 	h.set_param(HingeJoint3D.PARAM_MOTOR_MAX_IMPULSE, impulse)
 	h.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, -hi)
 	h.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, -lo)
@@ -305,7 +307,9 @@ func _physics_process(dt):
 			j.b.apply_central_force(axis*force)
 			j.a.apply_central_force(-axis*force)
 			continue
-		var velocity: float = targets[key] if j.wheel else clamp((targets[key] - angle(j)) * 6.0, -2.0, 2.0)
+		# Bounded, damped position servo. Policy setpoints move gradually;
+		# the motor must not turn a small error into a high-speed joint snap.
+		var velocity: float = targets[key] if j.wheel else clamp((targets[key] - angle(j)) * 3.0, -0.8, 0.8)
 		if not j.wheel and not str(key).contains("grip") and abs(velocity) > 0.05:
 			var obstacle := would_collide(j, clamp(velocity / 60.0, -0.035, 0.035))
 			if not obstacle.is_empty():
