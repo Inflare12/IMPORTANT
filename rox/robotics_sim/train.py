@@ -327,15 +327,16 @@ def main():
             # Record exactly the first episode from each independent environment.
             # This keeps the held-out seed-to-result mapping stable for paired policy
             # comparisons even when episode lengths differ between environments.
-            completed_returns: list[float | None] = [None] * env.num_envs
-            completed_successes: list[bool | None] = [None] * env.num_envs
+            evaluation_count = min(args.episodes, env.num_envs)
+            completed_returns: list[float | None] = [None] * evaluation_count
+            completed_successes: list[bool | None] = [None] * evaluation_count
             while any(value is None for value in completed_returns):
                 action, _ = model.predict(obs, deterministic=True)
                 obs, rewards, dones, _ = env.step(action)
                 returns += rewards
                 success_flags = env.venv.get_successes()
                 for i, done in enumerate(dones):
-                    if done and completed_returns[i] is None:
+                    if i < evaluation_count and done and completed_returns[i] is None:
                         completed_returns[i] = float(returns[i])
                         completed_successes[i] = bool(success_flags[i])
                     if done:
