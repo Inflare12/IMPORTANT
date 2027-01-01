@@ -83,8 +83,8 @@ func _ready():
 		var overview := Camera3D.new()
 		add_child(overview)
 		overview.position = Vector3(-4,3.2,4)
-	overview.look_at(Vector3(-0.5,1,0))
-	overview.current = true
+		overview.look_at(Vector3(-0.5,1,0))
+		overview.current = true
 	if DisplayServer.get_name() != "headless":
 		for id in ["top","middle","lower"]:
 			var config: Dictionary = camera_settings[id]
