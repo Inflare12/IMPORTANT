@@ -219,6 +219,11 @@ func handle(peer: StreamPeerTCP, req: Dictionary):
 				result = {"error":"Camera rendering unavailable."}
 			else:
 				var v = views[id]
+				# A SubViewport may still contain the previous camera pose when a TCP
+				# request arrives between render frames. Force a fresh render and wait
+				# for it before returning pixels to the perception pipeline.
+				v.viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+				await RenderingServer.frame_post_draw
 				var image: Image = v.viewport.get_texture().get_image()
 				if image == null or image.is_empty():
 					result = {"error":"No rendered frame available."}
