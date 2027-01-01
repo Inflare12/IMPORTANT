@@ -33,3 +33,27 @@ def test_place_refuses_when_no_grasp_was_verified():
 
     assert result["success"] is False
     assert "Pick up the block first" in result["reason"]
+
+def test_verified_place_clears_held_object_state(monkeypatch):
+    class PlaceClient:
+        def request(self, op, **kwargs):
+            if op == "ik":
+                return {"joints": {"lower_yaw": 0.0}}
+            if op == "state":
+                return {"contacts": {"lower": []}}
+            if op == "verify_place":
+                return {"placed": True}
+            raise AssertionError(f"Unexpected simulator operation: {op}")
+
+    coordinator = Coordinator(PlaceClient())
+    coordinator.object_held = True
+    coordinator.last_grasp_position = np.array([-1.0, 0.1, 0.0])
+    coordinator._hold = lambda *args, **kwargs: True
+    coordinator.vision.visible = lambda: True
+    monkeypatch.setattr("rox.robotics_sim.control.time.sleep", lambda *_: None)
+
+    result = coordinator._place(10**9)
+
+    assert result["success"] is True
+    assert coordinator.object_held is False
+    assert coordinator.last_grasp_position is None
