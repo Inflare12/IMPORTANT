@@ -122,7 +122,8 @@ def test_lower_arm_mount_is_on_capsule_above_storage_and_keeps_source_scene():
     scene_source = Path(__file__).parents[1] / "Robot" / "rox.tscn"
     scene_text = scene_source.read_text(encoding="utf-8")
 
-    assert "const LOWER_ARM_MOUNT := Vector3(-0.53,0.70,-0.20)" in robot_source
+    assert "const LOWER_ARM_MOUNT_ROOT := Vector3(-0.53,0.70,-0.20)" in robot_source
+    assert "torso.to_local(global_transform * LOWER_ARM_MOUNT_ROOT)" in robot_source
     assert 'attach(torso, "Robot/Chasis/LowerArmBase/MeshInstance3D")' in robot_source
     assert 'make_arm("lower", torso,' in robot_source
     assert "var yaw_limit := PI if id == \"lower\" else 0.7" in robot_source
