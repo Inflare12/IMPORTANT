@@ -227,7 +227,8 @@ func handle(peer: StreamPeerTCP, req: Dictionary):
 					var plane_normal: Vector3 = inv.basis * Vector3.UP
 					var plane_x: Vector3 = inv.basis * Vector3.RIGHT
 					var plane_z: Vector3 = inv.basis * Vector3.BACK
-					result = {"camera":id, "png":Marshalls.raw_to_base64(image.save_png_to_buffer()),
+					result = {"camera":id, "width":image.get_width(), "height":image.get_height(),
+						"png":Marshalls.raw_to_base64(image.save_png_to_buffer()),
 						"origin":[rel.origin.x,rel.origin.y,rel.origin.z],
 						"plane_point":[plane_point.x,plane_point.y,plane_point.z],
 						"plane_normal":[plane_normal.x,plane_normal.y,plane_normal.z],
