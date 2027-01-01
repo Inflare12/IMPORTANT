@@ -3,7 +3,9 @@ extends Node3D
 
 const MODEL = preload("res://Robot/rox.tscn")
 const LOWER_ARM_ORIGINAL_PIVOT := Vector3(-0.333,0.212,-0.292)
-# Mount is specified in ROX-root coordinates; convert it to torso-local at runtime.
+# Mount and joint pivots are expressed in ROX-root coordinates. make_arm creates
+# rigid bodies and hinge frames directly under this root, even when the parent
+# link passed to it is the torso.
 const LOWER_ARM_MOUNT_ROOT := Vector3(-0.53,0.70,-0.20)
 const LOWER_ARM_VISUAL_OFFSET := LOWER_ARM_MOUNT_ROOT - LOWER_ARM_ORIGINAL_PIVOT
 var parts: Dictionary = {}
@@ -85,7 +87,7 @@ func _ready():
 	make_arm("left", torso, "Robot/Chasis/Torso/Head/LeftArmBase/UpperArm", Vector3(0.025,1.689,0.629), 0.368)
 	attach(torso, "Robot/Chasis/LowerArmBase/MeshInstance3D")
 	make_arm("lower", torso, "Robot/Chasis/LowerArmBase/UpperArm",
-		torso.to_local(global_transform * LOWER_ARM_MOUNT_ROOT), 0.4)
+		LOWER_ARM_MOUNT_ROOT, 0.4)
 	# Adjacent links share a joint and must not collide with one another.
 	var keys := parts.keys()
 	for i in range(keys.size()):
