@@ -266,6 +266,9 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 	var shoulder_axis_root: Vector3 = shoulder_pose.basis.z.normalized()
 	var elbow_axis_root: Vector3 = elbow_pose.basis.z.normalized()
 	var wrist_axis_root: Vector3 = wrist_pose.basis.z.normalized()
+	if yaw_axis_root.dot(Vector3.UP) < 0.98 or abs(yaw_axis_root.dot(shoulder_axis_root)) > 0.05:
+		push_error("ROX " + id + " yaw pivot is not vertical/perpendicular to the arm plane.")
+		return
 	if shoulder_axis_root.dot(elbow_axis_root) < 0.98 or elbow_axis_root.dot(wrist_axis_root) < 0.98:
 		push_error("ROX " + id + " arm pivot axes are not parallel; refusing to build an incorrect rig.")
 		return
@@ -286,7 +289,8 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 	if upper_length < 0.05 or fore_length < 0.05:
 		push_error("ROX model has invalid pivot-to-pivot link lengths for arm: " + id)
 		return
-	if (abs(shoulder_axis_root.dot(upper_vector.normalized())) > 0.05
+	if (abs(yaw_axis_root.dot(upper_vector.normalized())) > 0.05
+			or abs(shoulder_axis_root.dot(upper_vector.normalized())) > 0.05
 			or abs(elbow_axis_root.dot(fore_vector.normalized())) > 0.05
 			or abs(wrist_axis_root.dot(fore_vector.normalized())) > 0.05):
 		push_error("ROX " + id + " hinge axis is not perpendicular to its link; refusing to build the rig.")
