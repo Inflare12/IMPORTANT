@@ -78,8 +78,8 @@ def test_robot_physics_uses_authored_pivot_frames_and_axes():
         'wrist_pivot_path + "/FingerPivot1"',
         'wrist_pivot_path + "/Gripper/Finger1Pivot"',
         "attach(yaw, base_mesh_path, true)",
-        "connect_joint(id + \"_yaw\", parent, yaw, yaw_origin",
-        "connect_joint(id + \"_shoulder\", yaw, upper, pivot",
+        'connect_joint(id + "_yaw", parent, yaw, yaw_origin',
+        'connect_joint(id + "_shoulder", yaw, upper, pivot',
         "base_to_shoulder",
     ):
         assert source in robot
