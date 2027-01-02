@@ -5,7 +5,7 @@ from pathlib import Path
 def _scene_node_paths(scene_text):
     paths = set()
     for line in scene_text.splitlines():
-        match = re.match(r'^\\[node name="([^"]+)" type="[^"]+" parent="([^"]+)"', line)
+        match = re.match(r'^\[node name="([^"]+)" type="[^"]+" parent="([^"]+)"', line)
         if match:
             name, parent = match.groups()
             paths.add(name if parent == "." else parent + "/" + name)
