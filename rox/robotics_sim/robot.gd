@@ -500,6 +500,13 @@ func solve_ik(arm: String, target: Vector3) -> Dictionary:
 	var parent: RigidBody3D = joints[arm + "_yaw"].a
 	var pivot: Vector3 = parts[arm + "_yaw_link"].global_position
 	var v: Vector3 = parent.global_basis.inverse() * (target - pivot)
+	# The analytic solver below is planar: yaw is about parent +Y and all
+	# shoulder/elbow/wrist axes must be parent +Z. Refuse other rigs rather
+	# than silently solving in the wrong coordinate plane.
+	if arm_lengths[arm].shoulder_axis.dot(Vector3.BACK) < 0.98:
+		return {}
+	if arm_lengths[arm].elbow_axis.dot(Vector3.BACK) < 0.98 or arm_lengths[arm].wrist_axis.dot(Vector3.BACK) < 0.98:
+		return {}
 	var yaw: float = atan2(v.z, -v.x)
 	var planar_target: Vector3 = Basis(Vector3.UP, -yaw) * v
 	var tip_offset: Vector3 = arm_lengths[arm].tip_offset
