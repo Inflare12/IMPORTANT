@@ -175,10 +175,13 @@ func handle(peer: StreamPeerTCP, req: Dictionary):
 		"command":
 			var base: Dictionary = req.get("base", {}).duplicate()
 			base_blocked = false
-			if base.has("forward") and (base.forward is float or base.forward is int) and is_finite(float(base.forward)) and abs(base.forward) <= 0.25:
-				base_blocked = not robot.base_path_clear(float(base.forward))
+			var forward_value: float = float(base.get("forward", 0.0))
+			var yaw_value: float = float(base.get("yaw", 0.0))
+			if (abs(forward_value) > 0.001 or abs(yaw_value) > 0.001):
+				base_blocked = not robot.base_motion_clear(forward_value, yaw_value)
 				if base_blocked:
 					base["forward"] = 0.0
+					base["yaw"] = 0.0
 			result = {"accepted": robot.command(req.get("joints", {}), base), "base_blocked":base_blocked}
 		"stop":
 			base_blocked = false
