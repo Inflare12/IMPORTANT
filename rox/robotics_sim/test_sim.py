@@ -54,9 +54,16 @@ def test_ik_and_torso(sim):
     tip = state["effectors"]["lower"]
     result = sim.request("ik", arm="lower", target=tip)["joints"]
     assert result
-    assert sim.request("command", joints={"torso": 0.25})["accepted"]
+    command = sim.request("command", joints={"torso": 0.25})
+    assert command["accepted"]
     time.sleep(0.4)
-    assert sim.request("state")["joints"]["torso"] > 0.03
+    state = sim.request("state")
+    torso_angle = state["joints"]["torso"]
+    assert torso_angle > 0.03, (
+        f"torso did not reach the 0.03 rad test threshold: angle={torso_angle:.6f}, "
+        f"blocked={state.get('blocked', [])!r}, stopped={state.get('stopped')!r}, "
+        f"command={command!r}"
+    )
 
 
 @pytest.mark.parametrize("arm,target", [
