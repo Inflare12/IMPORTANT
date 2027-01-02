@@ -147,6 +147,9 @@ def test_authored_front_rear_steering_pivots_turn_in_requested_direction(sim, ya
     assert delta * expected_sign > 0.02, (
         f"requested yaw={yaw} but chassis rotated by {delta:.5f} rad"
     )
+    measured = end["joints"]
+    assert measured["steer_front"] * expected_sign > 0.05
+    assert measured["steer_rear"] * expected_sign < -0.05
 
 
 def test_four_wheel_steering_uses_authored_pivot_geometry(sim):
