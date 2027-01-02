@@ -16,24 +16,45 @@ pytestmark = pytest.mark.skipif(not GODOT, reason="Set ROX_GODOT_BIN to run Godo
 
 @pytest.fixture
 def sim():
-    process = subprocess.Popen([GODOT, "--headless", "--path", str(PROJECT)])
+    # Give every test process its own port; a stale Godot instance must not
+    # make the fixture silently connect to the wrong simulator.
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        port = reservation.getsockname()[1]
+    process = subprocess.Popen([
+        GODOT, "--headless", "--path", str(PROJECT), "--", f"--rox-port={port}"
+    ])
     client = None
     try:
         for _ in range(100):
+            if process.poll() is not None:
+                raise RuntimeError(
+                    f"Godot exited during startup with code {process.returncode}; "
+                    "check the GDScript parse/runtime errors above."
+                )
+            candidate = None
             try:
-                client = SimulationClient()
-                client.request("state")
+                candidate = SimulationClient(port, timeout=0.5)
+                candidate.request("state")
+                client = candidate
                 break
-            except OSError:
+            except (OSError, ValueError):
+                if candidate is not None:
+                    candidate.close()
                 time.sleep(0.1)
         if client is None:
-            raise RuntimeError("Godot did not start")
+            raise RuntimeError("Godot did not expose a responsive simulation command server.")
         yield client
     finally:
         if client:
             client.close()
-        process.terminate()
-        process.wait(timeout=10)
+        if process.poll() is None:
+            process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
 
 
 def test_independent_arms_and_limits(sim):
