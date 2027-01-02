@@ -84,7 +84,7 @@ func _ready():
 	for p in visuals:
 		if p.contains("/Head/DownHead") or p.contains("/Head/TopHead"):
 			attach(torso, p)
-		elif ((p.contains("/RightArmBase/") or p.contains("/LeftArmBase/")) and not p.contains("/UpperArm/")) or p.contains("/CameraArm/"):
+		elif p.contains("/CameraArm/"):
 			attach(torso, p)
 	add_storage_shell(torso)
 	box(torso, Vector3(0.46,0.5,0), Vector3(0.07,0.96,0.8))
@@ -96,7 +96,6 @@ func _ready():
 
 	make_arm("right", torso, "Robot/Chasis/TorsoPivot/Torso/HeadPivot/Head/RightArmBasePivot/RightArmBase/UpperArmPivot/UpperArm")
 	make_arm("left", torso, "Robot/Chasis/TorsoPivot/Torso/HeadPivot/Head/LeftArmBasePivot/LeftArmBase/UpperArmPivot/UpperArm")
-	attach(chassis, "Robot/Chasis/LowerArmBasePivot/LowerArmBase/MeshInstance3D")
 	make_arm("lower", chassis, "Robot/Chasis/LowerArmBasePivot/LowerArmBase/UpperArmPivot/UpperArm")
 
 	for id in camera_poses:
@@ -234,6 +233,8 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 		finger1_pivot_path = wrist_pivot_path + "/Gripper/Finger1Pivot"
 	if not model_poses.has(finger2_pivot_path):
 		finger2_pivot_path = wrist_pivot_path + "/Gripper/Finger2Pivot"
+	var base_body_name: String = "RightArmBase" if id == "right" else ("LeftArmBase" if id == "left" else "LowerArmBase")
+	var base_mesh_path: String = yaw_pivot_path + "/" + base_body_name + "/MeshInstance3D"
 	var upper_mesh_path: String = path + "/MeshInstance3D"
 	var fore_mesh_path: String = path + "/LowerArmPivot/LowerArm/MeshInstance3D2"
 	var gripper_mesh_path: String = wrist_pivot_path + "/Gripper/MeshInstance3D"
@@ -244,7 +245,7 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 		if not model_poses.has(required_path):
 			push_error("ROX " + id + " arm is missing pivot transform: " + required_path)
 			return
-	for mesh_path in [upper_mesh_path, fore_mesh_path, gripper_mesh_path,
+	for mesh_path in [base_mesh_path, upper_mesh_path, fore_mesh_path, gripper_mesh_path,
 			finger1_mesh_path, finger2_mesh_path]:
 		if not visuals.has(mesh_path):
 			push_error("ROX " + id + " arm is missing visual mesh: " + mesh_path)
@@ -303,6 +304,7 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 	var shoulder_axis: Vector3 = (parent_from_root * shoulder_axis_root).normalized()
 	var elbow_axis: Vector3 = (parent_from_root * elbow_axis_root).normalized()
 	var wrist_axis: Vector3 = (parent_from_root * wrist_axis_root).normalized()
+	var base_to_shoulder: Vector3 = parent_from_root * (pivot - yaw_pose.origin)
 	var shoulder_to_elbow: Vector3 = parent_from_root * (elbow - pivot)
 	var elbow_to_wrist: Vector3 = parent_from_root * (wrist_pos - elbow)
 	var tip_offset: Vector3 = parent_from_root * (effector_pos - wrist_pos)
@@ -314,13 +316,16 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 		"shoulder_axis": shoulder_axis,
 		"elbow_axis": elbow_axis,
 		"wrist_axis": wrist_axis,
+		"base_to_shoulder": base_to_shoulder,
 		"shoulder_to_elbow": shoulder_to_elbow,
 		"elbow_to_wrist": elbow_to_wrist,
 		"tip_offset": tip_offset
 	}
 
-	var yaw = body(id + "_yaw_link", pivot, 0.6)
-	connect_joint(id + "_yaw", parent, yaw, pivot, yaw_axis_root, -0.7, 0.7)
+	var yaw_origin: Vector3 = yaw_pose.origin
+	var yaw = body(id + "_yaw_link", yaw_origin, 0.6)
+	attach(yaw, base_mesh_path, true)
+	connect_joint(id + "_yaw", parent, yaw, yaw_origin, yaw_axis_root, -0.7, 0.7)
 	var upper = body(id + "_upper", pivot, 2.0)
 	attach(upper, upper_mesh_path, true)
 	connect_joint(id + "_shoulder", yaw, upper, pivot, shoulder_axis_root, -1.35, 1.35)
@@ -524,8 +529,8 @@ func solve_ik(arm: String, target: Vector3) -> Dictionary:
 	if arm not in ["left","right","lower"] or not arm_lengths.has(arm):
 		return {}
 	var parent: RigidBody3D = joints[arm + "_yaw"].a
-	var pivot: Vector3 = parts[arm + "_yaw_link"].global_position
-	var v: Vector3 = parent.global_basis.inverse() * (target - pivot)
+	var yaw_pivot: Vector3 = parts[arm + "_yaw_link"].global_position
+	var v: Vector3 = parent.global_basis.inverse() * (target - yaw_pivot)
 	# The analytic solver below is planar: yaw is about parent +Y and all
 	# shoulder/elbow/wrist axes must be parent +Z. Refuse other rigs rather
 	# than silently solving in the wrong coordinate plane.
@@ -535,8 +540,9 @@ func solve_ik(arm: String, target: Vector3) -> Dictionary:
 		return {}
 	var yaw: float = atan2(v.z, -v.x)
 	var planar_target: Vector3 = Basis(Vector3.UP, -yaw) * v
+	var base_to_shoulder: Vector3 = arm_lengths[arm].base_to_shoulder
 	var tip_offset: Vector3 = arm_lengths[arm].tip_offset
-	planar_target -= tip_offset
+	planar_target -= base_to_shoulder + tip_offset
 	var r: float = -planar_target.x
 	var height: float = planar_target.y
 	var l1: float = arm_lengths[arm].upper
@@ -563,13 +569,14 @@ func forward_kinematics(arm: String, values: Dictionary) -> Dictionary:
 		if not is_finite(float(values[key])) or values[key] < joints[key].lo or values[key] > joints[key].hi:
 			return {}
 	var parent: RigidBody3D = joints[arm+"_yaw"].a
-	var pivot: Vector3 = parts[arm+"_yaw_link"].global_position
+	var yaw_pivot: Vector3 = parts[arm+"_yaw_link"].global_position
 	var yaw := Basis(arm_lengths[arm].yaw_axis, float(values[arm+"_yaw"]))
 	var shoulder := Basis(arm_lengths[arm].shoulder_axis, float(values[arm+"_shoulder"]))
 	var elbow := Basis(arm_lengths[arm].elbow_axis, float(values[arm+"_elbow"]))
 	var wrist := Basis(arm_lengths[arm].wrist_axis, float(values[arm+"_wrist"]))
-	var offset: Vector3 = yaw * (shoulder * arm_lengths[arm].shoulder_to_elbow
+	var offset: Vector3 = yaw * (arm_lengths[arm].base_to_shoulder
+		+ shoulder * arm_lengths[arm].shoulder_to_elbow
 		+ shoulder * elbow * arm_lengths[arm].elbow_to_wrist
 		+ shoulder * elbow * wrist * arm_lengths[arm].tip_offset)
-	var p := chassis.to_local(pivot + parent.global_basis * offset)
+	var p := chassis.to_local(yaw_pivot + parent.global_basis * offset)
 	return {"target":[p.x,p.y,p.z]}
