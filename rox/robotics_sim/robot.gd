@@ -414,7 +414,7 @@ func would_collide(j: Dictionary, step: float) -> String:
 	var pivot: Vector3 = j.hinge.global_position
 	var rotation := Basis(axis, step)
 	var delta := Transform3D(rotation, pivot - rotation * pivot)
-	var excluded: Array[RID] = [b.get_rid()]
+	var excluded: Array[RID] = [b.get_rid(), j.a.get_rid()]
 	for other in b.get_collision_exceptions():
 		excluded.append(other.get_rid())
 	var space := get_world_3d().direct_space_state
@@ -528,58 +528,87 @@ func collision_count() -> int:
 func solve_ik(arm: String, target: Vector3) -> Dictionary:
 	if arm not in ["left","right","lower"] or not arm_lengths.has(arm):
 		return {}
-	var parent: RigidBody3D = joints[arm + "_yaw"].a
-	var yaw_pivot: Vector3 = parts[arm + "_yaw_link"].global_position
-	var v: Vector3 = parent.global_basis.inverse() * (target - yaw_pivot)
-	# The analytic solver below is planar: yaw is about parent +Y and all
-	# shoulder/elbow/wrist axes must be parent +Z. Refuse other rigs rather
-	# than silently solving in the wrong coordinate plane.
-	if arm_lengths[arm].yaw_axis.dot(Vector3.UP) < 0.98 or arm_lengths[arm].shoulder_axis.dot(Vector3.BACK) < 0.98:
-		return {}
-	if arm_lengths[arm].elbow_axis.dot(Vector3.BACK) < 0.98 or arm_lengths[arm].wrist_axis.dot(Vector3.BACK) < 0.98:
-		return {}
-	var fixed_offset: Vector3 = arm_lengths[arm].base_to_shoulder + arm_lengths[arm].tip_offset
-	var yaw: float = atan2(v.z, -v.x)
-	# Solve yaw against the real base-to-shoulder and tool offsets. A simple
-	# atan2(v.z, -v.x) would be biased because the yaw pivot is offset from
-	# the shoulder pivot on the upper arms.
-	for iteration in range(8):
-		var rotated: Vector3 = Basis(Vector3.UP, -yaw) * v
-		var error: float = rotated.z - fixed_offset.z
-		if abs(error) < 0.00001:
-			break
-		var epsilon := 0.001
-		var next_rotated: Vector3 = Basis(Vector3.UP, -(yaw + epsilon)) * v
-		var derivative: float = (next_rotated.z - rotated.z) / epsilon
-		if abs(derivative) < 0.00001:
-			return {}
-		yaw -= error / derivative
-	var planar_target: Vector3 = Basis(Vector3.UP, -yaw) * v - fixed_offset
-	if abs(planar_target.z) > 0.01:
-		return {}
-	planar_target.z = 0.0
-	var r: float = -planar_target.x
-	var height: float = planar_target.y
-	var l1: float = arm_lengths[arm].upper
-	var l2: float = arm_lengths[arm].fore
-	var d: float = (r*r + height*height - l1*l1 - l2*l2) / (2.0*l1*l2)
-	if r < 0.0 or abs(d) > 1.005:
-		return {}
-	var elbow_ideal: float = acos(clamp(d, -1.0, 1.0))
-	var shoulder_ideal: float = atan2(-height, r) - atan2(l2*sin(elbow_ideal), l1+l2*cos(elbow_ideal))
-	# The lower arm's authored pivots have a small real rest-angle offset;
-	# compensate from measured pivot-to-pivot vectors instead of assuming
-	# both links are perfectly collinear in the imported model.
-	var upper_rest_angle: float = atan2(arm_lengths[arm].shoulder_to_elbow.y, -arm_lengths[arm].shoulder_to_elbow.x)
-	var fore_rest_angle: float = atan2(arm_lengths[arm].elbow_to_wrist.y, -arm_lengths[arm].elbow_to_wrist.x)
-	var shoulder: float = shoulder_ideal + upper_rest_angle
-	var elbow: float = elbow_ideal - upper_rest_angle + fore_rest_angle
-	var result := {arm+"_yaw": yaw, arm+"_shoulder": shoulder, arm+"_elbow": elbow,
-		arm+"_wrist": -shoulder-elbow}
-	for key in result:
-		if result[key] < joints[key].lo or result[key] > joints[key].hi:
-			return {}
-	return result
+	# Solve against the same measured FK model used by evaluation. A planar
+	# closed-form solver is invalid when physics introduces small 3-D offsets.
+	var keys: Array[String] = [arm+"_yaw", arm+"_shoulder", arm+"_elbow", arm+"_wrist"]
+	var q: Array[float] = []
+	var lower: Array[float] = []
+	var upper: Array[float] = []
+	for key in keys:
+		q.append(clamp(angle(joints[key]), joints[key].lo, joints[key].hi))
+		lower.append(joints[key].lo)
+		upper.append(joints[key].hi)
+	var target_local: Vector3 = chassis.to_local(target)
+	var best_q: Array[float] = q.duplicate()
+	var best_error := INF
+	# Multiple elbow seeds avoid choosing only one side of a redundant 4-DOF pose.
+	for seed in range(4):
+		var candidate: Array[float] = q.duplicate()
+		if seed == 1:
+			candidate[2] = clamp(candidate[2] + 0.65, lower[2], upper[2])
+		elif seed == 2:
+			candidate[2] = clamp(candidate[2] - 0.65, lower[2], upper[2])
+		elif seed == 3:
+			candidate[0] = clamp(candidate[0] + 0.45, lower[0], upper[0])
+			candidate[1] = clamp(candidate[1] - 0.35, lower[1], upper[1])
+		for iteration in range(80):
+			var values := {}
+			for i in range(4):
+				values[keys[i]] = candidate[i]
+			var pose: Dictionary = forward_kinematics(arm, values)
+			if pose.is_empty():
+				break
+			var point := Vector3(pose.target[0], pose.target[1], pose.target[2])
+			var error: Vector3 = target_local - point
+			var error_size := error.length()
+			if error_size < best_error:
+				best_error = error_size
+				best_q = candidate.duplicate()
+			if error_size < 0.002:
+				return values
+			var jac: Array[Vector3] = []
+			for i in range(4):
+				var step := 0.0005
+				if candidate[i] + step > upper[i]:
+					step = -step
+				var probe: Array[float] = candidate.duplicate()
+				probe[i] += step
+				var probe_values := {}
+				for k in range(4):
+					probe_values[keys[k]] = probe[k]
+				var probe_pose: Dictionary = forward_kinematics(arm, probe_values)
+				if probe_pose.is_empty():
+					jac.append(Vector3.ZERO)
+				else:
+					var probe_point := Vector3(probe_pose.target[0], probe_pose.target[1], probe_pose.target[2])
+					jac.append((probe_point - point) / step)
+			# Damped least squares: dq = J^T (J J^T + lambda^2 I)^-1 e.
+			var a00 := 0.0009
+			var a11 := 0.0009
+			var a22 := 0.0009
+			var a01 := 0.0
+			var a02 := 0.0
+			var a12 := 0.0
+			for column in jac:
+				a00 += column.x * column.x
+				a11 += column.y * column.y
+				a22 += column.z * column.z
+				a01 += column.x * column.y
+				a02 += column.x * column.z
+				a12 += column.y * column.z
+			var normal := Basis(
+				Vector3(a00, a01, a02),
+				Vector3(a01, a11, a12),
+				Vector3(a02, a12, a22))
+			var solved: Vector3 = normal.inverse() * error
+			for i in range(4):
+				candidate[i] = clamp(candidate[i] + clamp(jac[i].dot(solved), -0.2, 0.2), lower[i], upper[i])
+	if best_error < 0.005:
+		var result := {}
+		for i in range(4):
+			result[keys[i]] = best_q[i]
+		return result
+	return {}
 
 func forward_kinematics(arm: String, values: Dictionary) -> Dictionary:
 	if arm not in ["left","right","lower"] or not arm_lengths.has(arm):
