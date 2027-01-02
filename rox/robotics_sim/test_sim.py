@@ -112,6 +112,15 @@ def test_chassis_drive_and_watchdog(sim):
     assert sim.request("state")["stopped"]
 
 
+def test_arm_only_command_clears_previous_wheel_targets(sim):
+    assert sim.request("command", base={"forward": 0.2})["accepted"]
+    moving = sim.request("state")["wheel_targets"]
+    assert all(abs(value) > 0.1 for value in moving.values())
+    assert sim.request("command", joints={"torso": 0.1})["accepted"]
+    stopped = sim.request("state")["wheel_targets"]
+    assert all(value == pytest.approx(0.0) for value in stopped.values())
+
+
 @pytest.mark.parametrize("yaw,expected_sign", [(0.2, 1), (-0.2, -1)])
 def test_differential_steering_turns_in_requested_direction(sim, yaw, expected_sign):
     start = sim.request("state")
