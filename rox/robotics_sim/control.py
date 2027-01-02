@@ -62,9 +62,9 @@ class Coordinator:
             return {
                 "success": False,
                 "reason": (
-                    f"{task} is disabled in the assistant executor. Movement must be "
-                    "performed by an explicitly loaded, evaluated PPO policy; no "
-                    "scripted or heuristic movement fallback is available."
+                    f"{task} is disabled in the assistant executor: it is scripted, not learned. "
+                    "Movement must be performed by an explicitly loaded, evaluated PPO policy; "
+                    "no scripted or heuristic movement fallback is available."
                 ),
             }
         if task == "scene":
