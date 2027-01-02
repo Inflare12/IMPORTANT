@@ -229,6 +229,10 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 		finger1_pivot_path = wrist_pivot_path + "/FingerPivot1"
 	if not model_poses.has(finger2_pivot_path):
 		finger2_pivot_path = wrist_pivot_path + "/FingerPivot2"
+	if not model_poses.has(finger1_pivot_path):
+		finger1_pivot_path = wrist_pivot_path + "/Gripper/Finger1Pivot"
+	if not model_poses.has(finger2_pivot_path):
+		finger2_pivot_path = wrist_pivot_path + "/Gripper/Finger2Pivot"
 	var upper_mesh_path: String = path + "/MeshInstance3D"
 	var fore_mesh_path: String = path + "/LowerArmPivot/LowerArm/MeshInstance3D2"
 	var gripper_mesh_path: String = wrist_pivot_path + "/Gripper/MeshInstance3D"
