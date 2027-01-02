@@ -8,6 +8,8 @@ var targets: Dictionary = {}
 var markers: Dictionary = {}
 var effectors: Dictionary = {}
 var chassis: RigidBody3D
+const WHEEL_RADIUS := 0.1
+var wheel_lateral_offsets: Dictionary = {}
 var stopped := true
 var estop_latched := false
 var last_command_ms := 0
@@ -59,8 +61,11 @@ func _ready():
 			push_error("ROX model is missing wheel mesh transform: " + wheel_mesh_path)
 			continue
 		var wheel_pose: Transform3D = visuals[wheel_mesh_path].pose
+		# Record the measured lateral wheel coordinate in the chassis frame.
+		# Positive Z is ROX's left side; negative Z is its right side.
+		wheel_lateral_offsets[wheel_id] = wheel_pose.origin.z
 		# CylinderMesh uses local Y as its axle direction. Canonicalize the
-		# undirected axle to +Z so existing differential-drive signs stay stable.
+		# undirected axle to +Z so all four wheel motor signs share one convention.
 		var wheel_axis: Vector3 = wheel_pose.basis.y.normalized()
 		if wheel_axis.dot(Vector3.BACK) < 0.0:
 			wheel_axis = -wheel_axis
@@ -436,9 +441,10 @@ func would_collide(j: Dictionary, step: float) -> String:
 					return str(hit.collider.name)
 	return ""
 
-func base_path_clear(forward: float) -> bool:
-	if abs(forward) < 0.001:
-		return true
+func base_motion_clear(forward: float, yaw: float) -> bool:
+	# Check the swept chassis footprint for both translation and rotation.
+	# The short prediction horizon is deterministic collision protection,
+	# not a navigation or steering policy.
 	var query := PhysicsShapeQueryParameters3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(0.92,0.30,0.92)
@@ -448,10 +454,20 @@ func base_path_clear(forward: float) -> bool:
 		excluded.append(part.get_rid())
 	query.exclude = excluded
 	query.collision_mask = 3
-	var pose := chassis.global_transform
-	pose.origin = chassis.to_global(Vector3(-sign(forward)*0.14,0.27,0))
-	query.transform = pose
-	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
+	var space := get_world_3d().direct_space_state
+	const HORIZON := 0.7
+	const SAMPLES := 8
+	for sample in range(1, SAMPLES + 1):
+		var fraction := float(sample) / float(SAMPLES)
+		var turn := yaw * HORIZON * fraction
+		var travel := forward * HORIZON * fraction
+		var pose := chassis.global_transform
+		pose.basis = Basis(Vector3.UP, turn) * chassis.global_basis
+		pose.origin = chassis.global_position + Vector3.UP * 0.27 + chassis.global_basis * Vector3(-travel, 0, 0)
+		query.transform = pose
+		if not space.intersect_shape(query, 1).is_empty():
+			return false
+	return true
 
 func command(values: Dictionary, base: Dictionary = {}) -> bool:
 	if estop_latched:
@@ -469,10 +485,12 @@ func command(values: Dictionary, base: Dictionary = {}) -> bool:
 	if not base.is_empty():
 		var forward: float = base.get("forward", 0.0)
 		var yaw: float = base.get("yaw", 0.0)
-		for key in ["wheel_FL","wheel_BL"]:
-			targets[key] = (forward - yaw * 0.56) / 0.1
-		for key in ["wheel_FR","wheel_BR"]:
-			targets[key] = (forward + yaw * 0.56) / 0.1
+		# Differential-drive inverse kinematics from the authored wheel
+		# positions: omega_i = (v - yaw_rate * z_i) / wheel_radius.
+		# This avoids guessed track widths and hard-coded left/right labels.
+		for wheel_id in wheel_lateral_offsets:
+			var wheel_key := "wheel_" + str(wheel_id)
+			targets[wheel_key] = (forward - yaw * float(wheel_lateral_offsets[wheel_id])) / WHEEL_RADIUS
 	last_command_ms = Time.get_ticks_msec()
 	stopped = false
 	return true
@@ -518,7 +536,10 @@ func state() -> Dictionary:
 					finger_contacts[id][f-1].append(str(other.name))
 	var pos := chassis.global_position
 	var basis := chassis.global_basis
-	return {"joints": angles, "targets": target_values, "effectors":tips, "contacts":contacts, "finger_contacts":finger_contacts, "stopped": stopped, "blocked":blocked,
+	var wheel_targets := {}
+	for wheel_id in wheel_lateral_offsets:
+		wheel_targets[wheel_id] = targets["wheel_" + str(wheel_id)]
+	return {"joints": angles, "targets": target_values, "wheel_targets": wheel_targets, "effectors":tips, "contacts":contacts, "finger_contacts":finger_contacts, "stopped": stopped, "blocked":blocked,
 		"position":[pos.x,pos.y,pos.z], "basis":[[basis.x.x,basis.x.y,basis.x.z], [basis.y.x,basis.y.y,basis.y.z], [basis.z.x,basis.z.y,basis.z.z]], "estop":estop_latched}
 
 func collision_count() -> int:
