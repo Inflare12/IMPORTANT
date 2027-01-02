@@ -526,7 +526,14 @@ func collision_count() -> int:
 	return count
 
 func solve_ik(arm: String, target: Vector3) -> Dictionary:
-	if arm not in ["left","right","lower"] or not arm_lengths.has(arm):
+	# Preserve the validated authored-frame analytic solver for both upper arms.
+	# The lower arm retains the measured-FK numerical solver pending repeat validation.
+	if arm in ["left", "right"]:
+		return solve_ik_planar(arm, target)
+	if arm != "lower":
+		return {}
+
+	if arm != "lower" or not arm_lengths.has(arm):
 		return {}
 	# Solve against the same measured FK model used by evaluation. A planar
 	# closed-form solver is invalid when physics introduces small 3-D offsets.
@@ -609,6 +616,63 @@ func solve_ik(arm: String, target: Vector3) -> Dictionary:
 			result[keys[i]] = best_q[i]
 		return result
 	return {}
+
+
+func solve_ik_planar(arm: String, target: Vector3) -> Dictionary:
+	if arm not in ["left","right","lower"] or not arm_lengths.has(arm):
+		return {}
+	var parent: RigidBody3D = joints[arm + "_yaw"].a
+	var yaw_pivot: Vector3 = parts[arm + "_yaw_link"].global_position
+	var v: Vector3 = parent.global_basis.inverse() * (target - yaw_pivot)
+	# The analytic solver below is planar: yaw is about parent +Y and all
+	# shoulder/elbow/wrist axes must be parent +Z. Refuse other rigs rather
+	# than silently solving in the wrong coordinate plane.
+	if arm_lengths[arm].yaw_axis.dot(Vector3.UP) < 0.98 or arm_lengths[arm].shoulder_axis.dot(Vector3.BACK) < 0.98:
+		return {}
+	if arm_lengths[arm].elbow_axis.dot(Vector3.BACK) < 0.98 or arm_lengths[arm].wrist_axis.dot(Vector3.BACK) < 0.98:
+		return {}
+	var fixed_offset: Vector3 = arm_lengths[arm].base_to_shoulder + arm_lengths[arm].tip_offset
+	var yaw: float = atan2(v.z, -v.x)
+	# Solve yaw against the real base-to-shoulder and tool offsets. A simple
+	# atan2(v.z, -v.x) would be biased because the yaw pivot is offset from
+	# the shoulder pivot on the upper arms.
+	for iteration in range(8):
+		var rotated: Vector3 = Basis(Vector3.UP, -yaw) * v
+		var error: float = rotated.z - fixed_offset.z
+		if abs(error) < 0.00001:
+			break
+		var epsilon := 0.001
+		var next_rotated: Vector3 = Basis(Vector3.UP, -(yaw + epsilon)) * v
+		var derivative: float = (next_rotated.z - rotated.z) / epsilon
+		if abs(derivative) < 0.00001:
+			return {}
+		yaw -= error / derivative
+	var planar_target: Vector3 = Basis(Vector3.UP, -yaw) * v - fixed_offset
+	if abs(planar_target.z) > 0.01:
+		return {}
+	planar_target.z = 0.0
+	var r: float = -planar_target.x
+	var height: float = planar_target.y
+	var l1: float = arm_lengths[arm].upper
+	var l2: float = arm_lengths[arm].fore
+	var d: float = (r*r + height*height - l1*l1 - l2*l2) / (2.0*l1*l2)
+	if r < 0.0 or abs(d) > 1.005:
+		return {}
+	var elbow_ideal: float = acos(clamp(d, -1.0, 1.0))
+	var shoulder_ideal: float = atan2(-height, r) - atan2(l2*sin(elbow_ideal), l1+l2*cos(elbow_ideal))
+	# The lower arm's authored pivots have a small real rest-angle offset;
+	# compensate from measured pivot-to-pivot vectors instead of assuming
+	# both links are perfectly collinear in the imported model.
+	var upper_rest_angle: float = atan2(arm_lengths[arm].shoulder_to_elbow.y, -arm_lengths[arm].shoulder_to_elbow.x)
+	var fore_rest_angle: float = atan2(arm_lengths[arm].elbow_to_wrist.y, -arm_lengths[arm].elbow_to_wrist.x)
+	var shoulder: float = shoulder_ideal + upper_rest_angle
+	var elbow: float = elbow_ideal - upper_rest_angle + fore_rest_angle
+	var result := {arm+"_yaw": yaw, arm+"_shoulder": shoulder, arm+"_elbow": elbow,
+		arm+"_wrist": -shoulder-elbow}
+	for key in result:
+		if result[key] < joints[key].lo or result[key] > joints[key].hi:
+			return {}
+	return result
 
 func forward_kinematics(arm: String, values: Dictionary) -> Dictionary:
 	if arm not in ["left","right","lower"] or not arm_lengths.has(arm):
