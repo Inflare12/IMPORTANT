@@ -167,17 +167,10 @@ func connect_joint(id: String, a: RigidBody3D, b: RigidBody3D, pos: Vector3, axi
 	var h := HingeJoint3D.new()
 	add_child(h)
 	h.exclude_nodes_from_collision = true
-	# HingeJoint3D uses its local Z axis as the hinge axis. Build the
-	# joint frame so local +Z (Godot BACK) points along the requested axis.
-	var normalized_axis := axis.normalized()
-	var orientation := Basis(Quaternion(Vector3.BACK, normalized_axis))
+	var orientation := Basis(Quaternion(Vector3.BACK, axis))
+	h.global_transform = global_transform * Transform3D(orientation, pos)
 	h.node_a = h.get_path_to(a)
 	h.node_b = h.get_path_to(b)
-	h.global_transform = global_transform * Transform3D(orientation, pos)
-	print("[ROX JOINT FRAME] ", id,
-		" anchor=", h.global_position,
-		" requested_axis=", global_basis * normalized_axis,
-		" frame_z=", h.global_basis * Vector3.BACK)
 	h.set_flag(HingeJoint3D.FLAG_USE_LIMIT, not wheel)
 	h.set_flag(HingeJoint3D.FLAG_ENABLE_MOTOR, true)
 	# Keep arm impulses modest; wheel drive retains its separate chassis
@@ -221,20 +214,16 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 	if not model_poses.has(path) or not model_poses.has(path + "/LowerArm") or not model_poses.has(path + "/LowerArm/Gripper"):
 		push_error("ROX model is missing arm anchor transforms: " + path)
 		return
-	# Source StaticBody3D origins are placeholders, not the visible shoulder
-	# centre. The socket mesh belongs to the fixed parent link; its centre and
-	# the upper-link proximal face bracket the real shoulder pivot.
+	var pivot: Vector3 = model_poses[path].origin
+	# The LowerArm and Gripper StaticBody3D origins in the source scene are
+	# not positioned at the physical joints. Derive the elbow and wrist from
+	# the actual end faces of the two arm meshes instead of treating those
+	# placeholder node origins as pivots.
 	var upper_mesh_path: String = path + "/MeshInstance3D"
 	var fore_mesh_path: String = path + "/LowerArm/MeshInstance3D2"
-	var socket_mesh_path: String = path.get_base_dir() + "/MeshInstance3D"
-	if not visuals.has(upper_mesh_path) or not visuals.has(fore_mesh_path) or not visuals.has(socket_mesh_path):
-		push_error("ROX model is missing arm link/socket meshes: " + id)
+	if not visuals.has(upper_mesh_path) or not visuals.has(fore_mesh_path):
+		push_error("ROX model is missing arm link meshes: " + id)
 		return
-	var socket_center: Vector3 = visuals[socket_mesh_path].pose.origin
-	var upper_proximal: Vector3 = mesh_x_end(upper_mesh_path, 1.0)
-	var pivot: Vector3 = (socket_center + upper_proximal) * 0.5
-	# Elbow and wrist are derived from transformed mesh end faces, not the
-	# source StaticBody3D placeholder origins.
 	var upper_distal: Vector3 = mesh_x_end(upper_mesh_path, -1.0)
 	var fore_proximal: Vector3 = mesh_x_end(fore_mesh_path, 1.0)
 	var elbow: Vector3 = (upper_distal + fore_proximal) * 0.5
@@ -251,10 +240,7 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 	var effector_pos: Vector3 = (finger_tip_a + finger_tip_b) * 0.5
 	# Temporary geometry diagnostics: report source-mesh endpoints before creating hinges.
 	print("[ROX ARM GEOMETRY] ", id,
-		" socket_center=", socket_center,
-		" upper_proximal=", upper_proximal,
-		" shoulder_pivot=", pivot,
-		" shoulder_offset_from_source_origin=", pivot.distance_to(model_poses[path].origin),
+		" shoulder=", pivot,
 		" upper_distal=", upper_distal,
 		" forearm_proximal=", fore_proximal,
 		" endpoint_gap=", upper_distal.distance_to(fore_proximal),
