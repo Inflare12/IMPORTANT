@@ -41,6 +41,15 @@ def test_incremental_target_rejects_non_finite_values():
         incremental_target(float("nan"), 0.0, JointLimit(-1.0, 1.0))
 
 
+def test_all_gripper_safety_limits_match_the_simulator_logical_slider_frame():
+    limits = joint_limits()
+    for arm in ("left", "right", "lower"):
+        for finger in (1, 2):
+            limit = limits[f"{arm}_grip{finger}"]
+            assert limit.minimum == pytest.approx(-0.85)
+            assert limit.maximum == pytest.approx(0.65)
+
+
 def test_float32_actions_stay_inside_joint_limits():
     for limit in joint_limits().values():
         for action in (np.float32(-1), np.float32(0), np.float32(1)):
