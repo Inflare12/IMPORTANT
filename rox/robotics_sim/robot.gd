@@ -21,8 +21,8 @@ func _ready():
 	var source = MODEL.instantiate()
 	add_child(source)
 	source.hide()
-	# Cache the original model's node transforms before building the physics rig.
-	# All cached poses are expressed in the ROX root coordinate frame.
+	# Cache every source transform in the ROX root frame. Pivot nodes are the
+	# mechanical joint definitions; mesh bounds are never used as joint centres.
 	for node in source.find_children("*", "Node3D", true, false):
 		var node_path: String = str(source.get_path_to(node))
 		model_poses[node_path] = global_transform.affine_inverse() * node.global_transform
@@ -37,27 +37,50 @@ func _ready():
 		camera_poses[id] = global_transform.affine_inverse() * cam.global_transform
 	remove_child(source)
 	source.free()
+
 	chassis = body("Chassis", Vector3.ZERO, 45.0)
 	attach(chassis, "Robot/Chasis/Shape")
 	box(chassis, Vector3(0, 0.27, 0), Vector3(0.94, 0.34, 0.94))
 	for p in visuals:
 		if p.contains("/Axel") and not p.contains("/Wheel"):
 			attach(chassis, p)
-	for wheel in [["FL", Vector3(-0.4,0,0.561)], ["FR",Vector3(-0.4,0,-0.563)],
-			["BL",Vector3(0.398,0,0.561)], ["BR",Vector3(0.398,0,-0.563)]]:
-		var w = body("Wheel" + wheel[0], wheel[1], 2.0)
-		for p in visuals:
-			if p.contains("/Wheel" + wheel[0] + "/Wheel"):
-				attach(w, p)
+
+	# Wheel centres and axle directions come from the actual wheel mesh transforms.
+	var wheel_specs := [
+		["FL", "Robot/Chasis/Axel1Pivot/Axel1/WheelFL/Wheel"],
+		["FR", "Robot/Chasis/Axel1Pivot/Axel1/WheelFR/Wheel"],
+		["BL", "Robot/Chasis/Axel2Pivot/Axel2/WheelBL/Wheel"],
+		["BR", "Robot/Chasis/Axel2Pivot/Axel2/WheelBR/Wheel"]
+	]
+	for spec in wheel_specs:
+		var wheel_id: String = spec[0]
+		var wheel_mesh_path: String = spec[1]
+		if not visuals.has(wheel_mesh_path):
+			push_error("ROX model is missing wheel mesh transform: " + wheel_mesh_path)
+			continue
+		var wheel_pose: Transform3D = visuals[wheel_mesh_path].pose
+		# CylinderMesh uses local Y as its axle direction. Canonicalize the
+		# undirected axle to +Z so existing differential-drive signs stay stable.
+		var wheel_axis: Vector3 = wheel_pose.basis.y.normalized()
+		if wheel_axis.dot(Vector3.BACK) < 0.0:
+			wheel_axis = -wheel_axis
+		var w = body("Wheel" + wheel_id, wheel_pose.origin, 2.0)
+		attach(w, wheel_mesh_path)
 		var cylinder := CylinderShape3D.new()
 		cylinder.radius = 0.1
 		cylinder.height = 0.095
 		var col := CollisionShape3D.new()
 		col.shape = cylinder
-		col.rotation.x = PI / 2
+		col.transform = Transform3D(Basis(Quaternion(Vector3.UP, wheel_axis)), Vector3.ZERO)
 		w.add_child(col)
-		connect_joint("wheel_" + wheel[0], chassis, w, wheel[1], Vector3.BACK, -1000, 1000, true)
-	var torso = body("Torso", Vector3(0,0.5,0), 20.0)
+		connect_joint("wheel_" + wheel_id, chassis, w, wheel_pose.origin, wheel_axis, -1000, 1000, true)
+
+	var torso_pivot_path := "Robot/Chasis/TorsoPivot"
+	if not model_poses.has(torso_pivot_path):
+		push_error("ROX model is missing the TorsoPivot node.")
+		return
+	var torso_pose: Transform3D = model_poses[torso_pivot_path]
+	var torso = body("Torso", torso_pose.origin, 20.0)
 	for p in visuals:
 		if p.contains("/Head/DownHead") or p.contains("/Head/TopHead"):
 			attach(torso, p)
@@ -69,15 +92,14 @@ func _ready():
 		box(torso, Vector3(0,0.5,z), Vector3(0.85,0.96,0.07))
 	box(torso, Vector3(0,0.035,0), Vector3(0.85,0.07,0.85))
 	box(torso, Vector3(0,1.17,0), Vector3(0.85,0.34,0.85))
-	connect_joint("torso", chassis, torso, Vector3(0,0.5,0), Vector3.UP, -1.2, 1.2)
-	make_arm("right", torso, "Robot/Chasis/Torso/Head/RightArmBase/UpperArm")
-	make_arm("left", torso, "Robot/Chasis/Torso/Head/LeftArmBase/UpperArm")
-	attach(chassis, "Robot/Chasis/LowerArmBase/MeshInstance3D")
-	make_arm("lower", chassis, "Robot/Chasis/LowerArmBase/UpperArm")
-	# Only directly joint-connected bodies are exempted from collision below.
-	# Non-adjacent links on the same arm must still collide to prevent self-intersection.
+	connect_joint("torso", chassis, torso, torso_pose.origin, torso_pose.basis.y.normalized(), -1.2, 1.2)
+
+	make_arm("right", torso, "Robot/Chasis/TorsoPivot/Torso/HeadPivot/Head/RightArmBasePivot/RightArmBase/UpperArmPivot/UpperArm")
+	make_arm("left", torso, "Robot/Chasis/TorsoPivot/Torso/HeadPivot/Head/LeftArmBasePivot/LeftArmBase/UpperArmPivot/UpperArm")
+	attach(chassis, "Robot/Chasis/LowerArmBasePivot/LowerArmBase/MeshInstance3D")
+	make_arm("lower", chassis, "Robot/Chasis/LowerArmBasePivot/LowerArmBase/UpperArmPivot/UpperArm")
+
 	for id in camera_poses:
-		# Do not index a lower wrist that was not built because its pivots are invalid.
 		if id == "lower" and not parts.has("lower_wrist_link"):
 			continue
 		var marker := Marker3D.new()
@@ -91,7 +113,6 @@ func _ready():
 	for key in parts:
 		initial[key] = parts[key].global_transform
 	visuals.clear()
-
 func add_storage_shell(b: RigidBody3D):
 	# Open front (-X) and hollow interior, within the original torso envelope.
 	var st := SurfaceTool.new()
@@ -194,107 +215,120 @@ func mesh_x_end(path: String, direction: float) -> Vector3:
 	var local_point := Vector3(x, bounds.position.y + bounds.size.y * 0.5, bounds.position.z + bounds.size.z * 0.5)
 	return data.pose * local_point
 
-func add_geometry_marker(label: String, pos: Vector3, color: Color):
-	var marker := MeshInstance3D.new()
-	marker.name = "GeometryDebug_" + label
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.035
-	sphere.height = 0.07
-	marker.mesh = sphere
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.no_depth_test = true
-	marker.material_override = material
-	marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(marker)
-	marker.global_position = global_transform * pos
-
 func make_arm(id: String, parent: RigidBody3D, path: String):
-	if not model_poses.has(path) or not model_poses.has(path + "/LowerArm") or not model_poses.has(path + "/LowerArm/Gripper"):
-		push_error("ROX model is missing arm anchor transforms: " + path)
-		return
-	var pivot: Vector3 = model_poses[path].origin
-	# The LowerArm and Gripper StaticBody3D origins in the source scene are
-	# not positioned at the physical joints. Derive the elbow and wrist from
-	# the actual end faces of the two arm meshes instead of treating those
-	# placeholder node origins as pivots.
+	# The supplied path names the UpperArm body. Its parent is the exact
+	# shoulder pivot; child pivot nodes define elbow, wrist and finger axes.
+	var shoulder_pivot_path: String = path.get_base_dir()
+	var elbow_pivot_path: String = path + "/LowerArmPivot"
+	var wrist_pivot_path: String = path + "/LowerArm/GripperPivot"
+	var finger1_pivot_path: String = wrist_pivot_path + "/Gripper/FingerPivot1"
+	var finger2_pivot_path: String = wrist_pivot_path + "/Gripper/FingerPivot2"
 	var upper_mesh_path: String = path + "/MeshInstance3D"
 	var fore_mesh_path: String = path + "/LowerArm/MeshInstance3D2"
-	if not visuals.has(upper_mesh_path) or not visuals.has(fore_mesh_path):
-		push_error("ROX model is missing arm link meshes: " + id)
+	var gripper_mesh_path: String = path + "/LowerArm/Gripper/MeshInstance3D"
+	var finger1_mesh_path: String = wrist_pivot_path + "/Gripper/FingerPivot1/Finger1/MeshInstance3D"
+	var finger2_mesh_path: String = wrist_pivot_path + "/Gripper/FingerPivot2/Finger2/MeshInstance3D"
+	for required_path in [shoulder_pivot_path, elbow_pivot_path, wrist_pivot_path,
+			finger1_pivot_path, finger2_pivot_path]:
+		if not model_poses.has(required_path):
+			push_error("ROX " + id + " arm is missing pivot transform: " + required_path)
+			return
+	for mesh_path in [upper_mesh_path, fore_mesh_path, gripper_mesh_path,
+			finger1_mesh_path, finger2_mesh_path]:
+		if not visuals.has(mesh_path):
+			push_error("ROX " + id + " arm is missing visual mesh: " + mesh_path)
+			return
+
+	var shoulder_pose: Transform3D = model_poses[shoulder_pivot_path]
+	var elbow_pose: Transform3D = model_poses[elbow_pivot_path]
+	var wrist_pose: Transform3D = model_poses[wrist_pivot_path]
+	var finger1_pose: Transform3D = model_poses[finger1_pivot_path]
+	var finger2_pose: Transform3D = model_poses[finger2_pivot_path]
+	var pivot: Vector3 = shoulder_pose.origin
+	var elbow: Vector3 = elbow_pose.origin
+	var wrist_pos: Vector3 = wrist_pose.origin
+
+	# The authored pivot frames define the hinge axes. All three arm hinges
+	# must be parallel for this arm's planar IK/FK model to be valid.
+	var shoulder_axis_root: Vector3 = shoulder_pose.basis.z.normalized()
+	var elbow_axis_root: Vector3 = elbow_pose.basis.z.normalized()
+	var wrist_axis_root: Vector3 = wrist_pose.basis.z.normalized()
+	if shoulder_axis_root.dot(elbow_axis_root) < 0.98 or elbow_axis_root.dot(wrist_axis_root) < 0.98:
+		push_error("ROX " + id + " arm pivot axes are not parallel; refusing to build an incorrect rig.")
 		return
-	var upper_distal: Vector3 = mesh_x_end(upper_mesh_path, -1.0)
-	var fore_proximal: Vector3 = mesh_x_end(fore_mesh_path, 1.0)
-	var elbow: Vector3 = (upper_distal + fore_proximal) * 0.5
-	var wrist_pos: Vector3 = mesh_x_end(fore_mesh_path, -1.0)
-	var finger1_mesh_path: String = path + "/LowerArm/Gripper/Finger1/MeshInstance3D"
-	var finger2_mesh_path: String = path + "/LowerArm/Gripper/Finger2/MeshInstance3D"
-	if not visuals.has(finger1_mesh_path) or not visuals.has(finger2_mesh_path):
-		push_error("ROX model is missing gripper finger meshes: " + id)
+
+	var finger1_pos: Vector3 = finger1_pose.origin
+	var finger2_pos: Vector3 = finger2_pose.origin
+	if finger1_pos.distance_to(finger2_pos) < 0.05:
+		push_error("ROX " + id + " finger pivots are coincident or too close.")
 		return
-	# Place the end-effector marker at the midpoint of the real finger-tip mesh ends.
-	# This avoids the old fixed elbow-relative offsets, which did not follow model geometry.
+	# The end-effector is the midpoint between the actual finger-tip mesh ends.
 	var finger_tip_a: Vector3 = mesh_x_end(finger1_mesh_path, -1.0)
 	var finger_tip_b: Vector3 = mesh_x_end(finger2_mesh_path, -1.0)
 	var effector_pos: Vector3 = (finger_tip_a + finger_tip_b) * 0.5
-	# Temporary geometry diagnostics: report source-mesh endpoints before creating hinges.
-	print("[ROX ARM GEOMETRY] ", id,
-		" shoulder=", pivot,
-		" upper_distal=", upper_distal,
-		" forearm_proximal=", fore_proximal,
-		" endpoint_gap=", upper_distal.distance_to(fore_proximal),
-		" elbow_midpoint=", (upper_distal + fore_proximal) * 0.5,
-		" wrist=", wrist_pos)
-	# Visual-only geometry markers: yellow shoulder, orange upper end,
-	# cyan forearm end, red calculated elbow, green wrist.
-	add_geometry_marker(id + "_shoulder", pivot, Color.YELLOW)
-	add_geometry_marker(id + "_upper_end", upper_distal, Color.ORANGE)
-	add_geometry_marker(id + "_forearm_end", fore_proximal, Color.CYAN)
-	add_geometry_marker(id + "_elbow", elbow, Color.RED)
-	add_geometry_marker(id + "_wrist", wrist_pos, Color.LIME_GREEN)
 	var upper_length: float = pivot.distance_to(elbow)
 	var fore_length: float = elbow.distance_to(wrist_pos)
 	if upper_length < 0.05 or fore_length < 0.05:
-		push_error("ROX model has invalid link lengths for arm: " + id)
+		push_error("ROX model has invalid pivot-to-pivot link lengths for arm: " + id)
 		return
-	arm_lengths[id] = {"upper": upper_length, "fore": fore_length}
+
+	# Store the geometry in the parent-body frame so FK/IK remain correct
+	# when the torso rotates relative to the chassis.
+	var parent_from_root: Basis = parent.global_basis.inverse() * global_basis
+	var shoulder_axis: Vector3 = (parent_from_root * shoulder_axis_root).normalized()
+	var elbow_axis: Vector3 = (parent_from_root * elbow_axis_root).normalized()
+	var wrist_axis: Vector3 = (parent_from_root * wrist_axis_root).normalized()
+	var shoulder_to_elbow: Vector3 = parent_from_root * (elbow - pivot)
+	var elbow_to_wrist: Vector3 = parent_from_root * (wrist_pos - elbow)
+	var tip_offset: Vector3 = parent_from_root * (effector_pos - wrist_pos)
+	arm_lengths[id] = {
+		"upper": upper_length,
+		"fore": fore_length,
+		"tip": tip_offset.length(),
+		"shoulder_axis": shoulder_axis,
+		"elbow_axis": elbow_axis,
+		"wrist_axis": wrist_axis,
+		"shoulder_to_elbow": shoulder_to_elbow,
+		"elbow_to_wrist": elbow_to_wrist,
+		"tip_offset": tip_offset
+	}
+
 	var yaw = body(id + "_yaw_link", pivot, 0.6)
 	connect_joint(id + "_yaw", parent, yaw, pivot, Vector3.UP, -0.7, 0.7)
 	var upper = body(id + "_upper", pivot, 2.0)
-	attach(upper, path + "/MeshInstance3D", true)
-	connect_joint(id + "_shoulder", yaw, upper, pivot, Vector3.BACK, -1.35, 1.35)
+	attach(upper, upper_mesh_path, true)
+	connect_joint(id + "_shoulder", yaw, upper, pivot, shoulder_axis_root, -1.35, 1.35)
 	var fore = body(id + "_forearm", elbow, 1.5)
-	# Match the collision shape to the transformed visible mesh. The previous
-	# joint-centred box was offset from the forearm mesh and caused bad contacts.
-	attach(fore, path + "/LowerArm/MeshInstance3D2", true)
+	attach(fore, fore_mesh_path, true)
 	var wrist = body(id + "_wrist_link", wrist_pos, 0.5)
-	attach(wrist, path + "/LowerArm/Gripper/MeshInstance3D", true)
+	attach(wrist, gripper_mesh_path, true)
 	if id == "lower":
-		attach(wrist, path + "/LowerArm/Gripper/Camera/camera_shape")
+		attach(wrist, path + "/LowerArm/Gripper/Camera/MeshInstance3D")
 	var elbow_limit := 2.2 if id == "lower" else 1.7
-	connect_joint(id + "_elbow", upper, fore, elbow, Vector3.BACK, -elbow_limit, elbow_limit)
-	connect_joint(id + "_wrist", fore, wrist, wrist_pos, Vector3.BACK, -1.7, 1.7)
+	connect_joint(id + "_elbow", upper, fore, elbow, elbow_axis_root, -elbow_limit, elbow_limit)
+	connect_joint(id + "_wrist", fore, wrist, wrist_pos, wrist_axis_root, -1.7, 1.7)
+
+	var finger1 = body(id + "_finger1", finger1_pos, 0.12)
+	attach(finger1, finger1_mesh_path, true)
+	var finger2 = body(id + "_finger2", finger2_pos, 0.12)
+	attach(finger2, finger2_mesh_path, true)
+	# Each slider axis points from its finger pivot toward the opposite pivot,
+	# so a positive logical command closes both fingers symmetrically.
+	var finger1_close_axis: Vector3 = (finger2_pos - finger1_pos).normalized()
+	var finger2_close_axis: Vector3 = -finger1_close_axis
+	connect_finger(id + "_grip1", wrist, finger1, finger1_pos, finger1_close_axis)
+	connect_finger(id + "_grip2", wrist, finger2, finger2_pos, finger2_close_axis)
+
 	var tip := Marker3D.new()
 	wrist.add_child(tip)
 	tip.global_position = global_transform * effector_pos
 	effectors[id] = tip
-	for finger in [1,2]:
-		var fp: String = path + "/LowerArm/Gripper/Finger" + str(finger) + "/MeshInstance3D"
-		if not visuals.has(fp):
-			continue
-		var center: Vector3 = visuals[fp].pose.origin
-		var fpivot := center + Vector3(0.045,0,0)
-		var f = body(id + "_finger" + str(finger), fpivot, 0.12)
-		attach(f, fp, true)
-		var side := (1.0 if finger == 1 else -1.0) * (-1.0 if id == "right" else 1.0)
-		connect_finger(id + "_grip" + str(finger), wrist, f, fpivot, side)
 
-func connect_finger(id: String, a: RigidBody3D, b: RigidBody3D, pos: Vector3, side: float):
+func connect_finger(id: String, a: RigidBody3D, b: RigidBody3D, pos: Vector3, axis_root: Vector3):
+	var axis: Vector3 = axis_root.normalized()
 	var h := SliderJoint3D.new()
 	add_child(h)
 	h.exclude_nodes_from_collision = true
-	var axis := Vector3(0,0,side)
 	h.global_transform = global_transform * Transform3D(Basis(Quaternion(Vector3.RIGHT, axis)), pos)
 	h.node_a = h.get_path_to(a)
 	h.node_b = h.get_path_to(b)
@@ -303,10 +337,9 @@ func connect_finger(id: String, a: RigidBody3D, b: RigidBody3D, pos: Vector3, si
 	h.set_param(SliderJoint3D.PARAM_ANGULAR_LIMIT_LOWER, 0.0)
 	h.set_param(SliderJoint3D.PARAM_ANGULAR_LIMIT_UPPER, 0.0)
 	joints[id] = {"a":a,"b":b,"hinge":h,"axis":a.global_basis.inverse() * (global_basis * axis),
-		"origin":a.to_local(b.global_position), "sign":side, "lo":min(-0.85*side,side*0.65),
-		"hi":max(-0.85*side,side*0.65), "wheel":false, "slider":true}
+		"origin":a.to_local(b.global_position), "sign":1.0,"lo":-0.85,"hi":0.65,
+		"wheel":false,"slider":true}
 	targets[id] = 0.0
-
 func angle(j: Dictionary) -> float:
 	if j.get("slider", false):
 		var displacement: Vector3 = j.a.to_local(j.b.global_position) - j.origin
@@ -462,20 +495,24 @@ func collision_count() -> int:
 	return count
 
 func solve_ik(arm: String, target: Vector3) -> Dictionary:
-	if arm not in ["left","right","lower"]:
+	if arm not in ["left","right","lower"] or not arm_lengths.has(arm):
 		return {}
 	var parent: RigidBody3D = joints[arm + "_yaw"].a
 	var pivot: Vector3 = parts[arm + "_yaw_link"].global_position
 	var v: Vector3 = parent.global_basis.inverse() * (target - pivot)
+	var yaw: float = atan2(v.z, -v.x)
+	var planar_target: Vector3 = Basis(Vector3.UP, -yaw) * v
+	var tip_offset: Vector3 = arm_lengths[arm].tip_offset
+	planar_target -= tip_offset
+	var r: float = -planar_target.x
+	var height: float = planar_target.y
 	var l1: float = arm_lengths[arm].upper
 	var l2: float = arm_lengths[arm].fore
-	var r := Vector2(v.x, v.z).length() - (0.15 if arm == "lower" else 0.21)
-	var d := (r*r + v.y*v.y - l1*l1 - l2*l2) / (2*l1*l2)
-	if abs(d) > 1.005:
+	var d: float = (r*r + height*height - l1*l1 - l2*l2) / (2.0*l1*l2)
+	if r < 0.0 or abs(d) > 1.005:
 		return {}
-	var elbow := acos(clamp(d,-1.0,1.0))
-	var shoulder := atan2(-v.y, r) - atan2(l2*sin(elbow), l1+l2*cos(elbow))
-	var yaw := atan2(v.z, -v.x)
+	var elbow: float = acos(clamp(d, -1.0, 1.0))
+	var shoulder: float = atan2(-height, r) - atan2(l2*sin(elbow), l1+l2*cos(elbow))
 	var result := {arm+"_yaw": yaw, arm+"_shoulder": shoulder, arm+"_elbow": elbow,
 		arm+"_wrist": -shoulder-elbow}
 	for key in result:
@@ -484,7 +521,7 @@ func solve_ik(arm: String, target: Vector3) -> Dictionary:
 	return result
 
 func forward_kinematics(arm: String, values: Dictionary) -> Dictionary:
-	if arm not in ["left","right","lower"]:
+	if arm not in ["left","right","lower"] or not arm_lengths.has(arm):
 		return {}
 	for suffix in ["yaw","shoulder","elbow","wrist"]:
 		var key: String = arm + "_" + suffix
@@ -495,14 +532,11 @@ func forward_kinematics(arm: String, values: Dictionary) -> Dictionary:
 	var parent: RigidBody3D = joints[arm+"_yaw"].a
 	var pivot: Vector3 = parts[arm+"_yaw_link"].global_position
 	var yaw := Basis(Vector3.UP, float(values[arm+"_yaw"]))
-	var shoulder := Basis(Vector3.BACK, float(values[arm+"_shoulder"]))
-	var elbow := Basis(Vector3.BACK, float(values[arm+"_elbow"]))
-	var wrist := Basis(Vector3.BACK, float(values[arm+"_wrist"]))
-	var l1: float = arm_lengths[arm].upper
-	var l2: float = arm_lengths[arm].fore
-	var tip := 0.15 if arm == "lower" else 0.21
-	var offset: Vector3 = yaw * (shoulder * Vector3.LEFT * l1
-		+ shoulder * elbow * Vector3.LEFT * l2
-		+ shoulder * elbow * wrist * Vector3.LEFT * tip)
+	var shoulder := Basis(arm_lengths[arm].shoulder_axis, float(values[arm+"_shoulder"]))
+	var elbow := Basis(arm_lengths[arm].elbow_axis, float(values[arm+"_elbow"]))
+	var wrist := Basis(arm_lengths[arm].wrist_axis, float(values[arm+"_wrist"]))
+	var offset: Vector3 = yaw * (shoulder * arm_lengths[arm].shoulder_to_elbow
+		+ shoulder * elbow * arm_lengths[arm].elbow_to_wrist
+		+ shoulder * elbow * wrist * arm_lengths[arm].tip_offset)
 	var p := chassis.to_local(pivot + parent.global_basis * offset)
 	return {"target":[p.x,p.y,p.z]}
