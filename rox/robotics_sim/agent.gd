@@ -78,6 +78,8 @@ func reset_episode():
 	terminal = false
 	lifted_once = false
 	needs_reset = false
+	# Success belongs to one episode only; never leak a previous terminal result.
+	last_success = false
 	previous = distance()
 	previous_height = block.global_position.y
 
