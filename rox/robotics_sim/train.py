@@ -150,6 +150,8 @@ def main():
     parser.add_argument("--output", type=Path, help="Training/evaluation output directory")
     parser.add_argument("--evaluate", type=Path)
     parser.add_argument("--resume", type=Path, help="Initialize training from a compatible PPO checkpoint")
+    parser.add_argument("--initialize-only", action="store_true",
+                        help="Save a fresh randomly initialized policy without performing PPO updates.")
     parser.add_argument("--episodes", type=int, default=5)
     parser.add_argument("--evaluation-seed", type=int, help="Held-out seed range start; must not overlap training seeds.")
     parser.add_argument("--focused", action="store_true", help="Restrict actions to joints used by this task")
@@ -276,6 +278,8 @@ def main():
         parser.error("Place training is blocked until the deployed policy has independently verified place success.")
     if args.evaluate and args.resume:
         parser.error("Choose either evaluation or resumed training.")
+    if args.initialize_only and (args.evaluate or args.resume):
+        parser.error("--initialize-only cannot be combined with --evaluate or --resume.")
     if args.resume:
         config_path = args.resume.parent / "run_config.json"
         if not config_path.exists():
@@ -358,9 +362,21 @@ def main():
         else:
             model = (PPO.load(args.resume, env=env, verbose=1) if args.resume else
                      PPO("MultiInputPolicy", env, n_steps=32, batch_size=32, seed=args.seed, verbose=1))
-            # Preserve the randomly initialized policy before any PPO updates.
-            # This is the true untrained baseline for a paired held-out evaluation.
-            model.save(args.output / "initial_policy")
+            if args.initialize_only:
+                model.save(args.output / "policy")
+                (args.output / "initialization_evidence.json").write_text(json.dumps({
+                    "status": "fresh_random_policy_initialized",
+                    "task": args.task,
+                    "seed": args.seed,
+                    "environments": env.num_envs,
+                    "godot_processes": 1,
+                    "checkpoint": "policy.zip",
+                    "ppo_updates": 0,
+                }, indent=2), encoding="utf-8")
+                print("Fresh random policy saved; no training updates were performed.")
+                return
+            # Save the exact policy state at the start of this training segment.
+            model.save(args.output / "starting_policy")
             # Capture actual neural parameters so the run can prove PPO updated them.
             parameters_before = [parameter.detach().cpu().clone()
                                  for parameter in model.policy.parameters()]
@@ -386,7 +402,8 @@ def main():
                 "completed_timesteps": int(model.num_timesteps),
                 "policy_parameter_delta_l2": parameter_delta_l2,
                 "checkpoint": "policy.zip",
-                "untrained_baseline": "initial_policy.zip",
+                "starting_policy": "starting_policy.zip",
+                "resumed_from": str(args.resume) if args.resume else None,
                 "metrics": "rollouts.jsonl",
             }, indent=2), encoding="utf-8")
             print(f"PPO weight update verified: L2 delta={parameter_delta_l2:.8g}")
