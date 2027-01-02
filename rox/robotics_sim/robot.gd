@@ -565,8 +565,15 @@ func solve_ik(arm: String, target: Vector3) -> Dictionary:
 	var d: float = (r*r + height*height - l1*l1 - l2*l2) / (2.0*l1*l2)
 	if r < 0.0 or abs(d) > 1.005:
 		return {}
-	var elbow: float = acos(clamp(d, -1.0, 1.0))
-	var shoulder: float = atan2(-height, r) - atan2(l2*sin(elbow), l1+l2*cos(elbow))
+	var elbow_ideal: float = acos(clamp(d, -1.0, 1.0))
+	var shoulder_ideal: float = atan2(-height, r) - atan2(l2*sin(elbow_ideal), l1+l2*cos(elbow_ideal))
+	# The lower arm's authored pivots have a small real rest-angle offset;
+	# compensate from measured pivot-to-pivot vectors instead of assuming
+	# both links are perfectly collinear in the imported model.
+	var upper_rest_angle: float = atan2(arm_lengths[arm].shoulder_to_elbow.y, -arm_lengths[arm].shoulder_to_elbow.x)
+	var fore_rest_angle: float = atan2(arm_lengths[arm].elbow_to_wrist.y, -arm_lengths[arm].elbow_to_wrist.x)
+	var shoulder: float = shoulder_ideal + upper_rest_angle
+	var elbow: float = elbow_ideal - upper_rest_angle + fore_rest_angle
 	var result := {arm+"_yaw": yaw, arm+"_shoulder": shoulder, arm+"_elbow": elbow,
 		arm+"_wrist": -shoulder-elbow}
 	for key in result:
