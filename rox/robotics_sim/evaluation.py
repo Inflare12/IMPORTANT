@@ -20,3 +20,12 @@ def held_out_seeds(training_seed: int, training_envs: int,
     if overlap:
         raise ValueError(f"Evaluation seeds overlap training seeds: {sorted(overlap)}")
     return evaluated
+
+def validate_resume_config(source: dict, task: str, focused: bool, shaped: bool) -> None:
+    """Reject PPO resumes that silently change task or reward semantics."""
+    if source.get("task") != task:
+        raise ValueError("Resume requires the exact same task; task rewards are not interchangeable.")
+    if bool(source.get("focused", False)) != focused:
+        raise ValueError("Resume with the same control mode as the source checkpoint.")
+    if bool(source.get("shaped", False)) != shaped:
+        raise ValueError("Resume with the same reward-shaping mode as the source checkpoint.")
