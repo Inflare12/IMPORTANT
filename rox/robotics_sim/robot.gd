@@ -195,7 +195,9 @@ func connect_joint(id: String, a: RigidBody3D, b: RigidBody3D, pos: Vector3, axi
 	h.set_flag(HingeJoint3D.FLAG_ENABLE_MOTOR, true)
 	# Keep arm impulses modest; wheel drive retains its separate chassis
 	# authority. High arm impulses amplify policy exploration into violent motion.
-	# The torso carries the full upper assembly; give its hinge enough authority\n\t# to overcome the loaded body inertia without raising arm exploration torque.\n\tvar impulse := 0.025 if id.contains("grip") else (1.5 if wheel or id == "torso" else 0.65)
+	# The torso carries the full upper assembly; give its hinge enough authority
+	# to overcome the loaded body inertia without raising arm exploration torque.
+	var impulse: float = 0.025 if id.contains("grip") else (1.5 if wheel or id == "torso" else 0.65)
 	h.set_param(HingeJoint3D.PARAM_MOTOR_MAX_IMPULSE, impulse)
 	h.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, -hi)
 	h.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, -lo)
