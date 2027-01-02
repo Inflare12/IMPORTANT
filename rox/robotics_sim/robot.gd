@@ -194,6 +194,22 @@ func mesh_x_end(path: String, direction: float) -> Vector3:
 	var local_point := Vector3(x, bounds.position.y + bounds.size.y * 0.5, bounds.position.z + bounds.size.z * 0.5)
 	return data.pose * local_point
 
+func add_geometry_marker(label: String, pos: Vector3, color: Color):
+	var marker := MeshInstance3D.new()
+	marker.name = "GeometryDebug_" + label
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.035
+	sphere.height = 0.07
+	marker.mesh = sphere
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.no_depth_test = true
+	marker.material_override = material
+	marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(marker)
+	marker.global_position = global_transform * pos
+
 func make_arm(id: String, parent: RigidBody3D, path: String):
 	if not model_poses.has(path) or not model_poses.has(path + "/LowerArm") or not model_poses.has(path + "/LowerArm/Gripper"):
 		push_error("ROX model is missing arm anchor transforms: " + path)
@@ -230,6 +246,13 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 		" endpoint_gap=", upper_distal.distance_to(fore_proximal),
 		" elbow_midpoint=", (upper_distal + fore_proximal) * 0.5,
 		" wrist=", wrist_pos)
+	# Visual-only geometry markers: yellow shoulder, orange upper end,
+	# cyan forearm end, red calculated elbow, green wrist.
+	add_geometry_marker(id + "_shoulder", pivot, Color.YELLOW)
+	add_geometry_marker(id + "_upper_end", upper_distal, Color.ORANGE)
+	add_geometry_marker(id + "_forearm_end", fore_proximal, Color.CYAN)
+	add_geometry_marker(id + "_elbow", elbow, Color.RED)
+	add_geometry_marker(id + "_wrist", wrist_pos, Color.LIME_GREEN)
 	var upper_length: float = pivot.distance_to(elbow)
 	var fore_length: float = elbow.distance_to(wrist_pos)
 	if upper_length < 0.05 or fore_length < 0.05:
