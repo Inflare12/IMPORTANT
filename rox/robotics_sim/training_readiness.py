@@ -29,6 +29,7 @@ def audit_training_sources(root: Path) -> ReadinessReport:
     train = (robotics / "train.py").read_text(encoding="utf-8")
     policy = (robotics / "policy.py").read_text(encoding="utf-8")
     robot = (robotics / "robot.gd").read_text(encoding="utf-8")
+    control = (robotics / "control.py").read_text(encoding="utf-8")
     observation = _function_source(agent, "get_obs")
     observation_space = _function_source(agent, "get_obs_space")
     action = _function_source(agent, "set_action")
@@ -57,6 +58,8 @@ def audit_training_sources(root: Path) -> ReadinessReport:
         blockers.append("Deployment proprioception order does not match the constructed ROX joint order.")
     if "Task-masked diagnostic checkpoints cannot be deployed" not in policy:
         blockers.append("Deployment does not reject task-masked diagnostic checkpoints.")
+    if any(name in control for name in ("def _hold(", "def _pick(", "def _place(")):
+        blockers.append("Legacy scripted movement helpers remain in the assistant control layer.")
     if ("if focused" in action or "base_active" in action
             or 'task in ["navigate", "mobile", "align"]' in action):
         blockers.append("Policy action outputs are still masked by task-specific movement rules.")
