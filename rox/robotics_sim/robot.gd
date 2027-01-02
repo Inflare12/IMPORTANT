@@ -538,11 +538,26 @@ func solve_ik(arm: String, target: Vector3) -> Dictionary:
 		return {}
 	if arm_lengths[arm].elbow_axis.dot(Vector3.BACK) < 0.98 or arm_lengths[arm].wrist_axis.dot(Vector3.BACK) < 0.98:
 		return {}
+	var fixed_offset: Vector3 = arm_lengths[arm].base_to_shoulder + arm_lengths[arm].tip_offset
 	var yaw: float = atan2(v.z, -v.x)
-	var planar_target: Vector3 = Basis(Vector3.UP, -yaw) * v
-	var base_to_shoulder: Vector3 = arm_lengths[arm].base_to_shoulder
-	var tip_offset: Vector3 = arm_lengths[arm].tip_offset
-	planar_target -= base_to_shoulder + tip_offset
+	# Solve yaw against the real base-to-shoulder and tool offsets. A simple
+	# atan2(v.z, -v.x) would be biased because the yaw pivot is offset from
+	# the shoulder pivot on the upper arms.
+	for iteration in range(8):
+		var rotated: Vector3 = Basis(Vector3.UP, -yaw) * v
+		var error: float = rotated.z - fixed_offset.z
+		if abs(error) < 0.00001:
+			break
+		var epsilon := 0.001
+		var next_rotated: Vector3 = Basis(Vector3.UP, -(yaw + epsilon)) * v
+		var derivative: float = (next_rotated.z - rotated.z) / epsilon
+		if abs(derivative) < 0.00001:
+			return {}
+		yaw -= error / derivative
+	var planar_target: Vector3 = Basis(Vector3.UP, -yaw) * v - fixed_offset
+	if abs(planar_target.z) > 0.01:
+		return {}
+	planar_target.z = 0.0
 	var r: float = -planar_target.x
 	var height: float = planar_target.y
 	var l1: float = arm_lengths[arm].upper
