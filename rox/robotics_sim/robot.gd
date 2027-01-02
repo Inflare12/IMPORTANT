@@ -212,6 +212,16 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 	var fore_proximal: Vector3 = mesh_x_end(fore_mesh_path, 1.0)
 	var elbow: Vector3 = (upper_distal + fore_proximal) * 0.5
 	var wrist_pos: Vector3 = mesh_x_end(fore_mesh_path, -1.0)
+	var finger1_mesh_path: String = path + "/LowerArm/Gripper/Finger1/MeshInstance3D"
+	var finger2_mesh_path: String = path + "/LowerArm/Gripper/Finger2/MeshInstance3D"
+	if not visuals.has(finger1_mesh_path) or not visuals.has(finger2_mesh_path):
+		push_error("ROX model is missing gripper finger meshes: " + id)
+		return
+	# Place the end-effector marker at the midpoint of the real finger-tip mesh ends.
+	# This avoids the old fixed elbow-relative offsets, which did not follow model geometry.
+	var finger_tip_a: Vector3 = mesh_x_end(finger1_mesh_path, -1.0)
+	var finger_tip_b: Vector3 = mesh_x_end(finger2_mesh_path, -1.0)
+	var effector_pos: Vector3 = (finger_tip_a + finger_tip_b) * 0.5
 	# Temporary geometry diagnostics: report source-mesh endpoints before creating hinges.
 	print("[ROX ARM GEOMETRY] ", id,
 		" shoulder=", pivot,
@@ -244,7 +254,7 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 	connect_joint(id + "_wrist", fore, wrist, wrist_pos, Vector3.BACK, -1.7, 1.7)
 	var tip := Marker3D.new()
 	wrist.add_child(tip)
-	tip.global_position = global_transform * (elbow + Vector3(-0.54 if id == "lower" else -0.83,0,0))
+	tip.global_position = global_transform * effector_pos
 	effectors[id] = tip
 	for finger in [1,2]:
 		var fp: String = path + "/LowerArm/Gripper/Finger" + str(finger) + "/MeshInstance3D"
