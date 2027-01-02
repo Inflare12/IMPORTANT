@@ -212,6 +212,14 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 	var fore_proximal: Vector3 = mesh_x_end(fore_mesh_path, 1.0)
 	var elbow: Vector3 = (upper_distal + fore_proximal) * 0.5
 	var wrist_pos: Vector3 = mesh_x_end(fore_mesh_path, -1.0)
+	# Temporary geometry diagnostics: report source-mesh endpoints before creating hinges.
+	print("[ROX ARM GEOMETRY] ", id,
+		" shoulder=", pivot,
+		" upper_distal=", upper_distal,
+		" forearm_proximal=", fore_proximal,
+		" endpoint_gap=", upper_distal.distance_to(fore_proximal),
+		" elbow_midpoint=", (upper_distal + fore_proximal) * 0.5,
+		" wrist=", wrist_pos)
 	var upper_length: float = pivot.distance_to(elbow)
 	var fore_length: float = elbow.distance_to(wrist_pos)
 	if upper_length < 0.05 or fore_length < 0.05:
