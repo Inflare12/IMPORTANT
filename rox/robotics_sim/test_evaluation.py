@@ -1,13 +1,20 @@
 import pytest
 
-from .evaluation import held_out_seeds, validate_resume_config
+from .evaluation import ENVIRONMENT_SEED_STRIDE, held_out_seeds, validate_resume_config
 
 
 def test_held_out_seeds_are_deterministic_and_disjoint():
-    assert held_out_seeds(10, 4, 100, 3) == [100, 101, 102]
+    assert held_out_seeds(10, 4, 100, 3) == [
+        100, 100 + ENVIRONMENT_SEED_STRIDE, 100 + 2 * ENVIRONMENT_SEED_STRIDE
+    ]
 
 
-@pytest.mark.parametrize("evaluation_seed", [10, 11, 12, 13])
+@pytest.mark.parametrize("evaluation_seed", [
+    10,
+    10 + ENVIRONMENT_SEED_STRIDE,
+    10 + 2 * ENVIRONMENT_SEED_STRIDE,
+    10 + 3 * ENVIRONMENT_SEED_STRIDE,
+])
 def test_held_out_seeds_reject_training_overlap(evaluation_seed):
     with pytest.raises(ValueError, match="overlap"):
         held_out_seeds(10, 4, evaluation_seed, 1)
@@ -26,6 +33,7 @@ def test_held_out_seeds_reject_negative_seed():
 
 def test_held_out_seeds_allow_adjacent_non_overlapping_range():
     assert held_out_seeds(10, 4, 9, 1) == [9]
+
 
 @pytest.mark.parametrize("source,task,focused,shaped", [
     ({"task": "reach", "focused": False, "shaped": False}, "grasp", False, False),
