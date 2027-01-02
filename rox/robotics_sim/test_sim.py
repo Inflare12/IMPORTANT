@@ -77,6 +77,8 @@ def test_ik_and_torso(sim):
     assert result
     command = sim.request("command", joints={"torso": 0.25})
     assert command["accepted"]
+    commanded = sim.request("state")
+    assert commanded["targets"]["torso"] == pytest.approx(0.25)
     time.sleep(0.4)
     state = sim.request("state")
     torso_angle = state["joints"]["torso"]
