@@ -6,8 +6,39 @@ import pytest
 
 from .control import Coordinator, joint_limits
 from .perception import Perception
-from .policy import (OBSERVATION_JOINT_ORDER, bounded_target, build_policy_observation,
-                     chassis_local_target, verified_pinch)
+from .policy import (ACTION_JOINT_ORDER, OBSERVATION_JOINT_ORDER, bounded_target,
+                     build_policy_observation, chassis_local_target, incremental_target,
+                     verified_pinch)
+
+
+def test_policy_joint_observation_order_matches_training_agent():
+    expected = ["torso"] + [
+        f"{arm}_{joint}"
+        for arm in ("left", "right", "lower")
+        for joint in ("yaw", "shoulder", "elbow", "wrist", "grip1", "grip2")
+    ]
+    assert OBSERVATION_JOINT_ORDER == expected
+
+
+def test_policy_action_order_matches_training_agent():
+    expected = [
+        f"{arm}_{joint}"
+        for arm in ("left", "right", "lower")
+        for joint in ("yaw", "shoulder", "elbow", "wrist", "grip1", "grip2")
+    ]
+    assert ACTION_JOINT_ORDER == expected
+
+
+@pytest.mark.parametrize("action,expected", [(-1.0, 0.065), (0.0, 0.1), (1.0, 0.135)])
+def test_deployment_action_is_same_bounded_increment_as_training(action, expected):
+    from .control import JointLimit
+    assert incremental_target(0.1, action, JointLimit(-1.0, 1.0)) == pytest.approx(expected)
+
+
+def test_incremental_target_rejects_non_finite_values():
+    from .control import JointLimit
+    with pytest.raises(ValueError, match="finite"):
+        incremental_target(float("nan"), 0.0, JointLimit(-1.0, 1.0))
 
 
 def test_float32_actions_stay_inside_joint_limits():
