@@ -32,9 +32,25 @@ def chassis_local_target(world_position, chassis_position, chassis_basis):
 
 OBSERVATION_JOINT_ORDER = ["torso"] + [
     f"{arm}_{joint}"
-    for arm in ("right", "left", "lower")
+    for arm in ("left", "right", "lower")
     for joint in ("yaw", "shoulder", "elbow", "wrist", "grip1", "grip2")
 ]
+
+ACTION_JOINT_ORDER = [
+    f"{arm}_{joint}"
+    for arm in ("left", "right", "lower")
+    for joint in ("yaw", "shoulder", "elbow", "wrist", "grip1", "grip2")
+]
+
+
+def incremental_target(current_target, action, limit, step=0.035):
+    """Match agent.gd: PPO outputs are bounded target increments, not absolute poses."""
+    current = float(current_target)
+    command = float(action)
+    if not np.isfinite(current) or not np.isfinite(command):
+        raise ValueError("Joint target and policy action must be finite.")
+    value = current + float(np.clip(command, -1.0, 1.0)) * float(step)
+    return float(np.clip(value, limit.minimum, limit.maximum))
 
 
 def build_policy_observation(state):
@@ -65,12 +81,12 @@ def run_policy(coordinator, checkpoint, task, max_steps=150):
 
     model = PPO.load(checkpoint, device="cpu")
     config_path = Path(checkpoint).parent / "run_config.json"
-    focused = False
     if config_path.exists():
         config = json.loads(config_path.read_text(encoding="utf-8"))
         if config["task"] != task:
             raise ValueError("Checkpoint task does not match the requested policy task.")
-        focused = bool(config["focused"])
+        if bool(config.get("focused", False)):
+            raise ValueError("Task-masked diagnostic checkpoints cannot be deployed as general ROX policies.")
 
     limits = joint_limits()
     try:
@@ -94,26 +110,21 @@ def run_policy(coordinator, checkpoint, task, max_steps=150):
             if action.size != 20:
                 raise ValueError("Checkpoint has an incompatible action space.")
 
+            targets = state.get("targets")
+            if not isinstance(targets, dict):
+                raise ValueError("Live simulator state is missing commanded joint targets; policy action parity cannot be verified.")
             joints = {}
-            i = 0
-            for arm in ("left", "right", "lower"):
-                for name in ("yaw", "shoulder", "elbow", "wrist", "grip1", "grip2"):
-                    key = f"{arm}_{name}"
-                    active = not focused or (
-                        arm == "lower"
-                        and task in ("reach", "grasp", "lift", "mobile")
-                        and (task != "reach" or not name.startswith("grip"))
-                    )
-                    if active:
-                        joints[key] = bounded_target(limits[key], action[i])
-                    i += 1
+            for index, key in enumerate(ACTION_JOINT_ORDER):
+                if key not in targets or key not in limits:
+                    raise ValueError(f"Live simulator is missing target or safety limit for {key}.")
+                step = 0.025 if "_grip" in key else 0.035
+                joints[key] = incremental_target(targets[key], action[index], limits[key], step)
 
-            base_active = not focused or task in ("navigate", "mobile")
             coordinator.send(
                 joints=joints,
                 base={
-                    "forward": float(action[18] * 0.25) if base_active else 0.0,
-                    "yaw": float(action[19] * 0.25) if base_active else 0.0,
+                    "forward": float(action[18] * 0.25),
+                    "yaw": float(action[19] * 0.25),
                 },
             )
 
