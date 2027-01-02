@@ -145,7 +145,12 @@ def test_authored_front_rear_steering_pivots_turn_in_requested_direction(sim, ya
         __import__("math").cos(end_yaw - start_yaw),
     )
     assert delta * expected_sign > 0.02, (
-        f"requested yaw={yaw} but chassis rotated by {delta:.5f} rad"
+        f"requested yaw={yaw} but chassis rotated by {delta:.5f} rad; "
+        f"measured steering={{'front': {end['joints']['steer_front']:.5f}, "
+        f"'rear': {end['joints']['steer_rear']:.5f}}}; "
+        f"targets={{'front': {end['targets']['steer_front']:.5f}, "
+        f"'rear': {end['targets']['steer_rear']:.5f}}}; "
+        f"wheel_targets={end['wheel_targets']!r}; blocked={end.get('blocked', [])!r}"
     )
     measured = end["joints"]
     assert measured["steer_front"] * expected_sign > 0.05
