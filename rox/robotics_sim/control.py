@@ -1,7 +1,6 @@
 """Validated task execution shared by text and voice entry points."""
 from __future__ import annotations
 
-import time
 import numpy as np
 
 from rox.robotics.contracts import JointLimit, RobotCommand, CommandSink
@@ -42,8 +41,6 @@ class Coordinator:
         self.client = client
         self.vision = Perception(client)
         self.controller = RobotController(SimSink(client), SafetySupervisor(joint_limits()))
-        self.last_grasp_position = None
-        self.avoidance_attempts = 0
         if execute:
             self.controller.safety.arm(operator_confirmed=True)
 
@@ -59,179 +56,37 @@ class Coordinator:
         return min(detections, key=lambda d: (d.camera != "middle", d.uncertainty_m))
 
     def run(self, task: str, timeout: float = 25) -> dict:
-        if task not in ("inspect", "scene", "navigate", "pick", "place"):
-            raise ValueError("Unsupported task.")
+        """Only run non-actuating perception tasks; all movement requires a learned policy."""
         if task in ("navigate", "pick", "place"):
             return {
                 "success": False,
                 "reason": (
-                    f"{task} is disabled in the assistant executor: its legacy path is "
-                    "scripted, not learned. Run a compatible trained policy explicitly; "
-                    "no deterministic task fallback will be used."
+                    f"{task} is disabled in the assistant executor. Movement must be "
+                    "performed by an explicitly loaded, evaluated PPO policy; no "
+                    "scripted or heuristic movement fallback is available."
                 ),
             }
-        deadline = time.monotonic() + timeout
-        self.avoidance_attempts = 0
-        try:
-            if task == "scene":
-                objects = self.vision.semantic_scene()
-                return {"success": True, "objects": objects,
-                        "reason": f"Semantic detection completed with {len(objects)} observations."}
-            if task in ("pick", "place"):
-                parked = {"lower_yaw": -.65, "lower_shoulder": -.65,
-                          "lower_elbow": 1.2, "lower_wrist": -.55,
-                          "lower_grip1": -.8, "lower_grip2": .8}
-                if not self._hold(parked, min(deadline, time.monotonic()+5)):
-                    return {"success": False, "reason": "Could not park the lower arm."}
+        if task == "scene":
+            objects = self.vision.semantic_scene()
+            return {
+                "success": True,
+                "objects": objects,
+                "reason": f"Semantic detection completed with {len(objects)} observations.",
+            }
+        if task == "inspect":
             detection = self.detect()
-            if not detection:
+            if detection is None:
                 return {"success": False, "reason": "No red block detected."}
-            if task == "inspect":
-                result = {"success": True, "camera": detection.camera,
-                        "position": detection.position.tolist(), "uncertainty_m": detection.uncertainty_m}
-                if self.depth_estimate is not None:
-                    point, residual = self.depth_estimate
-                    if np.linalg.norm(point - detection.position) < .15:
-                        result["multi_view_position"] = point.tolist()
-                        result["ray_residual_m"] = residual
-                return result
-            while time.monotonic() < deadline:
-                p = detection.position
-                if task == "navigate":
-                    if np.linalg.norm(p[[0, 2]]) < 0.85:
-                        return {"success": True, "reason": "Visual target within 0.85 m."}
-                else:
-                    # Approach until the lower arm can reach a point above the block.
-                    approach = p.copy()
-                    approach[1] += 0.12
-                    ik = self.client.request("ik", arm="lower", target=approach.tolist())["joints"]
-                    grasp = self.client.request("ik", arm="lower", target=p.tolist())["joints"]
-                    if ik and grasp and -1.08 < p[0] < -0.85 and abs(p[2]+0.292) < .12:
-                        result = self._pick(p, ik, deadline)
-                        if task == "place" and result.get("success"):
-                            return self._place(deadline)
-                        return result
-                bearing = float(np.arctan2(p[2] + (0.292 if task in ("pick", "place") else 0), max(0.3, -p[0])))
-                yaw = float(np.clip(bearing * 0.8, -.2, .2))
-                forward = 0.15 if abs(bearing) < .18 else 0.0
-                command = self.send(base={"forward": forward, "yaw": yaw})
-                if command.get("base_blocked"):
-                    self.send(base={"forward": 0, "yaw": 0})
-                    self.avoidance_attempts += 1
-                    if self.avoidance_attempts > 2 or time.monotonic()+1 > deadline:
-                        return {"success": False, "reason": "Chassis path remains blocked."}
-                    reverse = self.send(base={"forward": -.08, "yaw": 0})
-                    if reverse.get("base_blocked"):
-                        return {"success": False, "reason": "Chassis reverse path is blocked."}
-                    time.sleep(.35)
-                    self.send(base={"forward": 0, "yaw": .15 if self.avoidance_attempts % 2 else -.15})
-                    time.sleep(.35)
-                time.sleep(.12)
-                detection = self.detect()
-                if detection is None:
-                    self.send(base={"forward": 0, "yaw": 0})
-                    for _ in range(4):
-                        time.sleep(.1)
-                        detection = self.detect()
-                        if detection is not None:
-                            break
-                    if detection is None:
-                        return {"success": False, "reason": "Target lost during approach."}
-            return {"success": False, "reason": "Approach timed out."}
-        finally:
-            if task not in ("inspect", "scene") and self.controller.safety.state.value == "armed":
-                self.controller.stop()
-
-    def _hold(self, joints, deadline, tolerance=.07):
-        while time.monotonic() < deadline:
-            self.send(joints=joints, base={"forward": 0, "yaw": 0})
-            state = self.client.request("state")
-            if all(abs(state["joints"][k]-v) < (tolerance if "grip" in k else .05)
-                   for k, v in joints.items()):
-                return True
-            time.sleep(.08)
-        return False
-
-    def _pick(self, position, approach, deadline):
-        self.send(base={"forward": 0, "yaw": 0})
-        time.sleep(.6)
-        settled = self.detect()
-        if settled is None:
-            return {"success": False, "reason": "Target lost while braking."}
-        position = settled.position
-        self.last_grasp_position = position.copy()
-        above = position.copy()
-        direction = np.array([position[0]+.333, 0, position[2]+.292])
-        direction /= max(1e-6, np.linalg.norm(direction))
-        above -= direction * .14
-        above[1] += .12
-        approach = self.client.request("ik", arm="lower", target=above.tolist())["joints"]
-        if not approach:
-            return {"success": False, "reason": "Target moved outside the approach workspace."}
-        observed_at = time.monotonic()
-        if not self._hold(approach, min(deadline, time.monotonic()+5)):
-            return {"success": False, "reason": "Pre-grasp motion blocked or timed out."}
-        fresh = self.detect()
-        if fresh is None and time.monotonic() - observed_at > 2:
-            return {"success": False, "reason": "Target lost before grasp."}
-        # A stationary block may briefly be occluded by the approaching gripper.
-        location = position
-        for retreat in (.14, .09, .045, 0):
-            point = location - direction * retreat
-            grasp = self.client.request("ik", arm="lower", target=point.tolist())["joints"]
-            if not grasp:
-                return {"success": False, "reason": "Grasp pose is outside the reachable workspace."}
-            if not self._hold(grasp, min(deadline, time.monotonic()+3)):
-                return {"success": False, "reason": "Grasp motion blocked or timed out."}
-        closed = {**grasp, "lower_grip1": .55, "lower_grip2": -.55}
-        if not self._hold(closed, min(deadline, time.monotonic()+3), tolerance=.25):
-            # Contact can prevent the fingers reaching their requested angle.
-            pass
-        for _ in range(4):
-            self.send(joints=closed, base={"forward": 0, "yaw": 0})
-            time.sleep(.1)
-        state = self.client.request("state")
-        if "RedBlock" not in state["contacts"]["lower"]:
-            return {"success": False, "reason": "Gripper contact was not detected."}
-        for height in (.03, .06, .09, .12, .15):
-            lift = location.copy()
-            lift[1] += height
-            lifted = self.client.request("ik", arm="lower", target=lift.tolist())["joints"]
-            if not lifted or not self._hold({**lifted, "lower_grip1": .55, "lower_grip2": -.55},
-                                            min(deadline, time.monotonic()+2), tolerance=1.6):
-                return {"success": False, "reason": "Lift was blocked or timed out."}
-        state = self.client.request("state")
-        contact = "RedBlock" in state["contacts"]["lower"]
-        visible = self.vision.visible()
-        lift_check = self.client.request("verify_lift")
-        success = contact and visible and lift_check["lifted"]
-        return {"success": bool(success), "height_m": lift_check["height_m"],
-                "reason": "Lift height, contact and visual presence verified." if success
-                else "Lift height, contact or visual confirmation missing."}
-
-    def _place(self, deadline):
-        """Move the held block to a nearby floor location and verify release."""
-        if self.last_grasp_position is None:
-            return {"success": False, "reason": "No verified grasp location."}
-        goal = None
-        for dz in (.20, -.20):
-            candidate = self.last_grasp_position + np.array([0, 0, dz])
-            points = [candidate + np.array([0, h, 0]) for h in (.18, .12, .06, .01)]
-            poses = [self.client.request("ik", arm="lower", target=p.tolist())["joints"] for p in points]
-            if all(poses):
-                goal = candidate
-                break
-        if goal is None:
-            return {"success": False, "reason": "Nearby placement locations are unreachable."}
-        closed = {"lower_grip1": .55, "lower_grip2": -.55}
-        for pose in poses:
-            if not self._hold({**pose, **closed}, min(deadline, time.monotonic()+3), tolerance=1.6):
-                return {"success": False, "reason": "Placement motion was blocked."}
-        opened = {**poses[-1], "lower_grip1": -.8, "lower_grip2": .8}
-        self._hold(opened, min(deadline, time.monotonic()+2), tolerance=.25)
-        time.sleep(.7)
-        state = self.client.request("state")
-        placed = self.client.request("verify_place", target=goal.tolist())["placed"]
-        success = placed and "RedBlock" not in state["contacts"]["lower"] and self.vision.visible()
-        return {"success": bool(success), "reason": "Placement and release verified." if success
-                else "Placement or release could not be verified."}
+            result = {
+                "success": True,
+                "camera": detection.camera,
+                "position": detection.position.tolist(),
+                "uncertainty_m": detection.uncertainty_m,
+            }
+            if self.depth_estimate is not None:
+                point, residual = self.depth_estimate
+                if np.linalg.norm(point - detection.position) < 0.15:
+                    result["multi_view_position"] = point.tolist()
+                    result["ray_residual_m"] = residual
+            return result
+        raise ValueError("Unsupported task.")
