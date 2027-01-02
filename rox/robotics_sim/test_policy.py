@@ -14,7 +14,7 @@ from .policy import (ACTION_JOINT_ORDER, OBSERVATION_JOINT_ORDER, bounded_target
 def test_policy_joint_observation_order_matches_training_agent():
     expected = ["torso"] + [
         f"{arm}_{joint}"
-        for arm in ("left", "right", "lower")
+        for arm in ("right", "left", "lower")
         for joint in ("yaw", "shoulder", "elbow", "wrist", "grip1", "grip2")
     ]
     assert OBSERVATION_JOINT_ORDER == expected
