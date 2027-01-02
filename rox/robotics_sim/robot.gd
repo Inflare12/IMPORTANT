@@ -455,15 +455,22 @@ func base_motion_clear(forward: float, yaw: float) -> bool:
 	query.exclude = excluded
 	query.collision_mask = 3
 	var space := get_world_3d().direct_space_state
-	const HORIZON := 0.7
-	const SAMPLES := 8
-	for sample in range(1, SAMPLES + 1):
-		var fraction := float(sample) / float(SAMPLES)
-		var turn := yaw * HORIZON * fraction
-		var travel := forward * HORIZON * fraction
+	var horizon: float = 0.7
+	var samples: int = 8
+	for sample in range(1, samples + 1):
+		var fraction := float(sample) / float(samples)
+		var elapsed := horizon * fraction
+		var turn := yaw * elapsed
+		var local_offset: Vector3
+		if abs(yaw) > 0.00001:
+			# Exact differential-drive arc in the chassis frame.
+			local_offset = Vector3(-forward / yaw * sin(turn), 0,
+				forward / yaw * (1.0 - cos(turn)))
+		else:
+			local_offset = Vector3(-forward * elapsed, 0, 0)
 		var pose := chassis.global_transform
 		pose.basis = Basis(Vector3.UP, turn) * chassis.global_basis
-		pose.origin = chassis.global_position + Vector3.UP * 0.27 + chassis.global_basis * Vector3(-travel, 0, 0)
+		pose.origin = chassis.global_position + Vector3.UP * 0.27 + chassis.global_basis * local_offset
 		query.transform = pose
 		if not space.intersect_shape(query, 1).is_empty():
 			return false
