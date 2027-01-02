@@ -285,10 +285,12 @@ def main():
         if not config_path.exists():
             parser.error("Resuming requires the checkpoint's run_config.json.")
         source = json.loads(config_path.read_text(encoding="utf-8"))
-        if (source["task"] == "place") != (args.task == "place"):
-            parser.error("Place has a different observation space and cannot be transferred.")
-        if bool(source["focused"]) != args.focused:
+        if source.get("task") != args.task:
+            parser.error("Resume requires the exact same task; task rewards are not interchangeable.")
+        if bool(source.get("focused", False)) != args.focused:
             parser.error("Resume with the same control mode as the source checkpoint.")
+        if bool(source.get("shaped", False)) != args.shaped:
+            parser.error("Resume with the same reward-shaping mode as the source checkpoint.")
     if args.evaluate:
         config_path = args.evaluate.parent / "run_config.json"
         if not config_path.exists():
@@ -328,36 +330,37 @@ def main():
             model = PPO.load(args.evaluate, env=env)
             obs = env.reset()
             returns = np.zeros(env.num_envs, dtype=np.float64)
-            # Record exactly the first episode from each independent environment.
-            # This keeps the held-out seed-to-result mapping stable for paired policy
-            # comparisons even when episode lengths differ between environments.
-            evaluation_count = min(args.episodes, env.num_envs)
-            completed_returns: list[float | None] = [None] * evaluation_count
-            completed_successes: list[bool | None] = [None] * evaluation_count
-            while any(value is None for value in completed_returns):
+            episode_indices = [0] * env.num_envs
+            completed: list[dict] = []
+            # Collect the requested number of complete episodes, even when it is
+            # larger than the number of parallel environments.
+            while len(completed) < args.episodes:
                 action, _ = model.predict(obs, deterministic=True)
                 obs, rewards, dones, _ = env.step(action)
                 returns += rewards
                 success_flags = env.venv.get_successes()
                 for i, done in enumerate(dones):
-                    if i < evaluation_count and done and completed_returns[i] is None:
-                        completed_returns[i] = float(returns[i])
-                        completed_successes[i] = bool(success_flags[i])
                     if done:
+                        if len(completed) < args.episodes:
+                            completed.append({
+                                "environment": i,
+                                "episode": episode_indices[i],
+                                "seed": evaluation_seed_values[i],
+                                "return": float(returns[i]),
+                                "success": bool(success_flags[i]),
+                            })
                         returns[i] = 0.0
-            final_returns = [float(value) for value in completed_returns]
-            final_successes = [bool(value) for value in completed_successes]
+                        episode_indices[i] += 1
+            final_returns = [item["return"] for item in completed]
+            final_successes = [item["success"] for item in completed]
             (args.output / "evaluation.json").write_text(json.dumps({
                 "task": args.task, "seed": env_seed, "evaluation_seeds": evaluation_seed_values,
+                "requested_episodes": args.episodes,
                 "returns": final_returns, "mean_return": float(np.mean(final_returns)),
                 "successes": int(sum(final_successes)),
                 "success_rate": float(np.mean(final_successes)),
                 "episodes": len(final_returns),
-                "per_environment": [
-                    {"environment": i, "seed": evaluation_seed_values[i],
-                     "return": final_returns[i], "success": final_successes[i]}
-                    for i in range(env.num_envs)
-                ],
+                "per_environment": completed,
             }, indent=2), encoding="utf-8")
         else:
             model = (PPO.load(args.resume, env=env, verbose=1) if args.resume else
