@@ -63,16 +63,18 @@ def audit_training_sources(root: Path) -> ReadinessReport:
     if ("if focused" in action or "base_active" in action
             or 'task in ["navigate", "mobile", "align"]' in action):
         blockers.append("Policy action outputs are still masked by task-specific movement rules.")
-    if ("wheel_lateral_offsets[wheel_id] = wheel_pose.origin.z" not in robot
-            or "forward - yaw * float(wheel_lateral_offsets[wheel_id])" not in robot):
-        blockers.append("Differential steering is not derived from measured wheel geometry.")
+    if ("steering_pivot_x[axle_id] = pivot_pose.origin.x" not in robot
+            or "contact_velocity.dot(rolling_direction)" not in robot
+            or 'connect_joint("steer_" + axle_id, chassis, axle' not in robot):
+        blockers.append("Four-wheel steering is not derived from the authored axle pivots and measured wheel geometry.")
     if "func base_motion_clear(forward: float, yaw: float)" not in robot:
         blockers.append("Base collision protection does not inspect combined translation and steering.")
     if "robot.base_motion_clear(forward_value, yaw_value)" not in world:
         blockers.append("Simulation command server does not apply swept-path protection to steering.")
     sim_tests = (robotics / "test_sim.py").read_text(encoding="utf-8")
-    if "test_differential_steering_turns_in_requested_direction" not in sim_tests:
-        blockers.append("Physical left/right steering direction tests are missing.")
+    if ("test_authored_front_rear_steering_pivots_turn_in_requested_direction" not in sim_tests
+            or "test_four_wheel_steering_uses_authored_pivot_geometry" not in sim_tests):
+        blockers.append("Physical front/rear pivot steering direction tests are missing.")
     batch_scene = robotics / "training_batch.tscn"
     batch_environment = robotics / "training_environment.tscn"
     batch_script = robotics / "training_batch.gd"
