@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://ceddl5432rgq8"
+
+[deps]
+
+files=["res://runs/ppo/reach_20270102_2hour/episodes.return.translation", "res://runs/ppo/reach_20270102_2hour/episodes.length.translation"]
+
+source_file="res://runs/ppo/reach_20270102_2hour/episodes.csv"
+dest_files=["res://runs/ppo/reach_20270102_2hour/episodes.return.translation", "res://runs/ppo/reach_20270102_2hour/episodes.length.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

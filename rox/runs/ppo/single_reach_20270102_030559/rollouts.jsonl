@@ -1,0 +1,2 @@
+{"steps": 32, "metrics": {}}
+{"steps": 64, "metrics": {"train/learning_rate": 0.0003, "train/entropy_loss": -28.379474639892578, "train/policy_gradient_loss": -0.0768868301063776, "train/value_loss": 1.0766535818576812, "train/approx_kl": 0.07155788689851761, "train/clip_fraction": 0.3375, "train/loss": 0.2543768882751465, "train/explained_variance": -0.02564525604248047, "train/std": 1.0000865459442139, "train/n_updates": 10.0, "train/clip_range": 0.2}}

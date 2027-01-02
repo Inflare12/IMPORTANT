@@ -1,0 +1,13 @@
+{
+  "task": "reach",
+  "focused": false,
+  "shaped": false,
+  "seed": 20270102,
+  "environments": 1,
+  "godot_processes": 1,
+  "scene": "training.tscn",
+  "evaluation_seeds": null,
+  "resumed_from": null,
+  "diagnostic_privileged_training": false,
+  "training_readiness": "READY"
+}

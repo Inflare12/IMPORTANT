@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://def3nkfdevg8j"
+
+[deps]
+
+files=["res://runs/ppo/single_reach_20270102_030559/episodes.return.translation", "res://runs/ppo/single_reach_20270102_030559/episodes.length.translation"]
+
+source_file="res://runs/ppo/single_reach_20270102_030559/episodes.csv"
+dest_files=["res://runs/ppo/single_reach_20270102_030559/episodes.return.translation", "res://runs/ppo/single_reach_20270102_030559/episodes.length.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

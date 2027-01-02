@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://bk00dwuvxapoa"
+
+[deps]
+
+files=["res://runs/ppo/physics_test_20270102_032922_805/episodes.return.translation", "res://runs/ppo/physics_test_20270102_032922_805/episodes.length.translation"]
+
+source_file="res://runs/ppo/physics_test_20270102_032922_805/episodes.csv"
+dest_files=["res://runs/ppo/physics_test_20270102_032922_805/episodes.return.translation", "res://runs/ppo/physics_test_20270102_032922_805/episodes.length.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true
