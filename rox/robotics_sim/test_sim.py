@@ -112,6 +112,44 @@ def test_chassis_drive_and_watchdog(sim):
     assert sim.request("state")["stopped"]
 
 
+@pytest.mark.parametrize("yaw,expected_sign", [(0.2, 1), (-0.2, -1)])
+def test_differential_steering_turns_in_requested_direction(sim, yaw, expected_sign):
+    start = sim.request("state")
+    start_basis_x = start["basis"][0]
+    start_yaw = __import__("math").atan2(-start_basis_x[2], start_basis_x[0])
+
+    for _ in range(8):
+        result = sim.request("command", base={"yaw": yaw})
+        assert result["accepted"]
+        state = sim.request("state")
+        wheel_targets = state["wheel_targets"]
+        left = (wheel_targets["FL"] + wheel_targets["BL"]) * 0.5
+        right = (wheel_targets["FR"] + wheel_targets["BR"]) * 0.5
+        assert (right - left) * expected_sign > 0.1
+        time.sleep(0.12)
+
+    end = sim.request("state")
+    end_basis_x = end["basis"][0]
+    end_yaw = __import__("math").atan2(-end_basis_x[2], end_basis_x[0])
+    delta = __import__("math").atan2(
+        __import__("math").sin(end_yaw - start_yaw),
+        __import__("math").cos(end_yaw - start_yaw),
+    )
+    assert delta * expected_sign > 0.02, (
+        f"requested yaw={yaw} but chassis rotated by {delta:.5f} rad"
+    )
+
+
+def test_differential_drive_uses_measured_wheel_offsets(sim):
+    result = sim.request("command", base={"forward": 0.2, "yaw": 0.2})
+    assert result["accepted"]
+    targets = sim.request("state")["wheel_targets"]
+    assert targets["FL"] < targets["FR"]
+    assert targets["BL"] < targets["BR"]
+    assert targets["FL"] == pytest.approx((0.2 - 0.2 * 0.5610501) / 0.1, abs=0.02)
+    assert targets["FR"] == pytest.approx((0.2 + 0.2 * 0.5628996) / 0.1, abs=0.02)
+
+
 def test_estop_latches(sim):
     assert sim.request("estop")["estop"]
     assert not sim.request("command", joints={"torso": .1})["accepted"]
