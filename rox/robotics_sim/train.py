@@ -147,6 +147,8 @@ def main():
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--port", type=int, default=11008)
     parser.add_argument("--steps", type=int, default=2048)
+    parser.add_argument("--checkpoint-every", type=int, default=10000,
+                        help="Save a PPO checkpoint after approximately this many environment transitions.")
     parser.add_argument("--output", type=Path, help="Training/evaluation output directory")
     parser.add_argument("--evaluate", type=Path)
     parser.add_argument("--resume", type=Path, help="Initialize training from a compatible PPO checkpoint")
@@ -159,8 +161,8 @@ def main():
     parser.add_argument("--diagnostic-privileged-training", action="store_true", help="Explicitly allow diagnostic-only training despite readiness blockers.")
     parser.add_argument("--camera-smoke", action="store_true", help="Launch the requested number of ROX agents in one graphical Godot window and verify every camera tensor; does not train.")
     args = parser.parse_args()
-    if args.count < 1 or args.steps < 1 or args.episodes < 1:
-        parser.error("Counts and steps must be positive.")
+    if args.count < 1 or args.steps < 1 or args.episodes < 1 or args.checkpoint_every < 1:
+        parser.error("Counts, steps, episodes and checkpoint interval must be positive.")
     if args.camera_smoke:
         smoke_env = RoxVecEnv(args.godot, args.count, args.seed, args.task, args.port)
         try:
@@ -321,6 +323,7 @@ def main():
         "evaluation_seeds": evaluation_seed_values,
         "resumed_from": str(args.resume) if args.resume else None,
         "diagnostic_privileged_training": bool(args.diagnostic_privileged_training),
+        "checkpoint_interval_timesteps": args.checkpoint_every,
         "training_readiness": "BLOCKED" if readiness.blockers else "READY"}, indent=2), encoding="utf-8")
     env = VecMonitor(RoxVecEnv(args.godot, args.count, env_seed, args.task, args.port, args.focused, args.shaped))
     try:
@@ -384,7 +387,8 @@ def main():
             metrics = args.output / "episodes.csv"
             metrics.write_text("steps,return,length\n", encoding="utf-8")
             model.learn(total_timesteps=args.steps, reset_num_timesteps=not bool(args.resume), callback=[
-                Metrics(metrics), CheckpointCallback(save_freq=max(32, 256 // args.count),
+                Metrics(metrics), CheckpointCallback(
+                    save_freq=max(1, args.checkpoint_every // args.count),
                     save_path=str(args.output), name_prefix="rox")])
             parameter_delta_sq = 0.0
             for before, after in zip(parameters_before, model.policy.parameters()):
