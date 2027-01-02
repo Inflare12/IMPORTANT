@@ -41,14 +41,14 @@ def test_upper_grasp_and_lift(arm, z):
                 time.sleep(.06)
             pytest.fail(f"{arm} motion blocked: {state['blocked']}, target={joints}, actual={state['joints']}")
         sign = 1 if arm == "left" else -1
-        opened = {arm+"_grip1": -.8*sign, arm+"_grip2": .8*sign}
+        opened = {arm+"_grip1": -.8, arm+"_grip2": -.8}
         target = np.array([-1.08, 1.548, z])
         for dx, dy in ((.15,.12),(.15,0),(.10,0),(.05,0),(0,0)):
             point = target + [dx,dy,0]
             ik = client.request("ik", arm=arm, target=point.tolist())["joints"]
             assert ik
             hold({**ik, **opened})
-        closed = {arm+"_grip1": .55*sign, arm+"_grip2": -.55*sign}
+        closed = {arm+"_grip1": .55, arm+"_grip2": .55}
         for _ in range(10):
             client.request("command", joints=closed)
             time.sleep(.08)
