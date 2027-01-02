@@ -223,11 +223,17 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 	var wrist_pivot_path: String = path + "/LowerArmPivot/LowerArm/GripperPivot"
 	var finger1_pivot_path: String = wrist_pivot_path + "/Gripper/FingerPivot1"
 	var finger2_pivot_path: String = wrist_pivot_path + "/Gripper/FingerPivot2"
+	# The left gripper's finger pivots are direct children of GripperPivot;
+	# the right and lower grippers place them under the Gripper body.
+	if not model_poses.has(finger1_pivot_path):
+		finger1_pivot_path = wrist_pivot_path + "/FingerPivot1"
+	if not model_poses.has(finger2_pivot_path):
+		finger2_pivot_path = wrist_pivot_path + "/FingerPivot2"
 	var upper_mesh_path: String = path + "/MeshInstance3D"
 	var fore_mesh_path: String = path + "/LowerArmPivot/LowerArm/MeshInstance3D2"
 	var gripper_mesh_path: String = wrist_pivot_path + "/Gripper/MeshInstance3D"
-	var finger1_mesh_path: String = wrist_pivot_path + "/Gripper/FingerPivot1/Finger1/MeshInstance3D"
-	var finger2_mesh_path: String = wrist_pivot_path + "/Gripper/FingerPivot2/Finger2/MeshInstance3D"
+	var finger1_mesh_path: String = finger1_pivot_path + "/Finger1/MeshInstance3D"
+	var finger2_mesh_path: String = finger2_pivot_path + "/Finger2/MeshInstance3D"
 	for required_path in [shoulder_pivot_path, elbow_pivot_path, wrist_pivot_path,
 			finger1_pivot_path, finger2_pivot_path]:
 		if not model_poses.has(required_path):
@@ -303,7 +309,7 @@ func make_arm(id: String, parent: RigidBody3D, path: String):
 	var wrist = body(id + "_wrist_link", wrist_pos, 0.5)
 	attach(wrist, gripper_mesh_path, true)
 	if id == "lower":
-		attach(wrist, wrist_pivot_path + "/Gripper/Camera/MeshInstance3D")
+		attach(wrist, wrist_pivot_path + "/Gripper/Camera/camera_shape")
 	var elbow_limit := 2.2 if id == "lower" else 1.7
 	connect_joint(id + "_elbow", upper, fore, elbow, elbow_axis_root, -elbow_limit, elbow_limit)
 	connect_joint(id + "_wrist", fore, wrist, wrist_pos, wrist_axis_root, -1.7, 1.7)
