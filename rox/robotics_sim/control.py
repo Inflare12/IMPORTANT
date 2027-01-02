@@ -16,9 +16,10 @@ def joint_limits():
             if arm == "lower" and name == "elbow":
                 bound = 2.2
             limits[f"{arm}_{name}"] = JointLimit(-bound, bound)
-        sign = -1 if arm == "right" else 1
-        for finger, s in ((1, sign), (2, -sign)):
-            limits[f"{arm}_grip{finger}"] = JointLimit(min(-s*.85, s*.65), max(-s*.85, s*.65))
+        # robot.gd exposes both finger sliders in the same logical close/open
+        # coordinate frame, with identical [-0.85, 0.65] limits on every arm.
+        for finger in (1, 2):
+            limits[f"{arm}_grip{finger}"] = JointLimit(-0.85, 0.65)
     return limits
 
 
