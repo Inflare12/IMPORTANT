@@ -498,12 +498,14 @@ func reset_estop():
 
 func state() -> Dictionary:
 	var angles := {}
+	var target_values := {}
 	var tips := {}
 	var contacts := {}
 	var finger_contacts := {}
 	for key in joints:
 		if not joints[key].wheel:
 			angles[key] = angle(joints[key])
+			target_values[key] = targets[key]
 	for id in effectors:
 		var p: Vector3 = chassis.to_local(effectors[id].global_position)
 		tips[id] = [p.x,p.y,p.z]
@@ -516,7 +518,7 @@ func state() -> Dictionary:
 					finger_contacts[id][f-1].append(str(other.name))
 	var pos := chassis.global_position
 	var basis := chassis.global_basis
-	return {"joints": angles, "effectors":tips, "contacts":contacts, "finger_contacts":finger_contacts, "stopped": stopped, "blocked":blocked,
+	return {"joints": angles, "targets": target_values, "effectors":tips, "contacts":contacts, "finger_contacts":finger_contacts, "stopped": stopped, "blocked":blocked,
 		"position":[pos.x,pos.y,pos.z], "basis":[[basis.x.x,basis.x.y,basis.x.z], [basis.y.x,basis.y.y,basis.y.z], [basis.z.x,basis.z.y,basis.z.z]], "estop":estop_latched}
 
 func collision_count() -> int:
