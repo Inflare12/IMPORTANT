@@ -62,6 +62,12 @@ def test_chassis_local_target_rejects_invalid_basis():
 
 
 
+def test_assistant_control_has_no_legacy_scripted_motion_helpers():
+    assert not hasattr(Coordinator, "_hold")
+    assert not hasattr(Coordinator, "_pick")
+    assert not hasattr(Coordinator, "_place")
+
+
 @pytest.mark.parametrize("task", ["navigate", "pick", "place"])
 def test_assistant_executor_fails_closed_for_scripted_tasks(task):
     class Client:
