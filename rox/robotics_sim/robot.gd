@@ -10,6 +10,8 @@ var effectors: Dictionary = {}
 var chassis: RigidBody3D
 const WHEEL_RADIUS := 0.1
 var wheel_lateral_offsets: Dictionary = {}
+var wheel_positions: Dictionary = {}
+var steering_pivot_x: Dictionary = {}
 var stopped := true
 var estop_latched := false
 var last_command_ms := 0
@@ -43,29 +45,46 @@ func _ready():
 	chassis = body("Chassis", Vector3.ZERO, 45.0)
 	attach(chassis, "Robot/Chasis/Shape")
 	box(chassis, Vector3(0, 0.27, 0), Vector3(0.94, 0.34, 0.94))
-	for p in visuals:
-		if p.contains("/Axel") and not p.contains("/Wheel"):
-			attach(chassis, p)
+
+	# Rebuild the two authored axle pivots as real steering hinges. The source
+	# model places each axle assembly beneath a Node3D pivot; keeping that
+	# hierarchy is essential because the wheels must swivel as well as spin.
+	var axle_specs := [
+		["front", "Robot/Chasis/Axel1Pivot", "Robot/Chasis/Axel1Pivot/Axel1/Axel"],
+		["rear", "Robot/Chasis/Axel2Pivot", "Robot/Chasis/Axel2Pivot/Axel2/Axel"]
+	]
+	var axle_bodies: Dictionary = {}
+	for spec in axle_specs:
+		var axle_id: String = spec[0]
+		var pivot_path: String = spec[1]
+		var axle_mesh_path: String = spec[2]
+		if not model_poses.has(pivot_path) or not visuals.has(axle_mesh_path):
+			push_error("ROX model is missing authored " + axle_id + " axle pivot/mesh.")
+			return
+		var pivot_pose: Transform3D = model_poses[pivot_path]
+		steering_pivot_x[axle_id] = pivot_pose.origin.x
+		var axle := body(axle_id.capitalize() + "Axle", pivot_pose.origin, 5.0)
+		attach(axle, axle_mesh_path, true)
+		connect_joint("steer_" + axle_id, chassis, axle, pivot_pose.origin, Vector3.UP, -0.72, 0.72)
+		axle_bodies[axle_id] = axle
 
 	# Wheel centres and axle directions come from the actual wheel mesh transforms.
 	var wheel_specs := [
-		["FL", "Robot/Chasis/Axel1Pivot/Axel1/WheelFL/Wheel"],
-		["FR", "Robot/Chasis/Axel1Pivot/Axel1/WheelFR/Wheel"],
-		["BL", "Robot/Chasis/Axel2Pivot/Axel2/WheelBL/Wheel"],
-		["BR", "Robot/Chasis/Axel2Pivot/Axel2/WheelBR/Wheel"]
+		["FL", "front", "Robot/Chasis/Axel1Pivot/Axel1/WheelFL/Wheel"],
+		["FR", "front", "Robot/Chasis/Axel1Pivot/Axel1/WheelFR/Wheel"],
+		["BL", "rear", "Robot/Chasis/Axel2Pivot/Axel2/WheelBL/Wheel"],
+		["BR", "rear", "Robot/Chasis/Axel2Pivot/Axel2/WheelBR/Wheel"]
 	]
 	for spec in wheel_specs:
 		var wheel_id: String = spec[0]
-		var wheel_mesh_path: String = spec[1]
+		var axle_id: String = spec[1]
+		var wheel_mesh_path: String = spec[2]
 		if not visuals.has(wheel_mesh_path):
 			push_error("ROX model is missing wheel mesh transform: " + wheel_mesh_path)
-			continue
+			return
 		var wheel_pose: Transform3D = visuals[wheel_mesh_path].pose
-		# Record the measured lateral wheel coordinate in the chassis frame.
-		# Positive Z is ROX's left side; negative Z is its right side.
 		wheel_lateral_offsets[wheel_id] = wheel_pose.origin.z
-		# CylinderMesh uses local Y as its axle direction. Canonicalize the
-		# undirected axle to +Z so all four wheel motor signs share one convention.
+		wheel_positions[wheel_id] = wheel_pose.origin
 		var wheel_axis: Vector3 = wheel_pose.basis.y.normalized()
 		if wheel_axis.dot(Vector3.BACK) < 0.0:
 			wheel_axis = -wheel_axis
@@ -78,7 +97,7 @@ func _ready():
 		col.shape = cylinder
 		col.transform = Transform3D(Basis(Quaternion(Vector3.UP, wheel_axis)), Vector3.ZERO)
 		w.add_child(col)
-		connect_joint("wheel_" + wheel_id, chassis, w, wheel_pose.origin, wheel_axis, -1000, 1000, true)
+		connect_joint("wheel_" + wheel_id, axle_bodies[axle_id], w, wheel_pose.origin, wheel_axis, -1000, 1000, true)
 
 	var torso_pivot_path := "Robot/Chasis/TorsoPivot"
 	if not model_poses.has(torso_pivot_path):
@@ -202,7 +221,7 @@ func connect_joint(id: String, a: RigidBody3D, b: RigidBody3D, pos: Vector3, axi
 	# authority. High arm impulses amplify policy exploration into violent motion.
 	# The torso carries the full upper assembly; give its hinge enough authority
 	# to overcome the loaded body inertia without raising arm exploration torque.
-	var impulse: float = 0.025 if id.contains("grip") else (1.5 if wheel or id == "torso" else 0.65)
+	var impulse: float = 0.025 if id.contains("grip") else (1.5 if wheel or id == "torso" or id.begins_with("steer_") else 0.65)
 	h.set_param(HingeJoint3D.PARAM_MOTOR_MAX_IMPULSE, impulse)
 	h.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, -hi)
 	h.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, -lo)
@@ -493,15 +512,24 @@ func command(values: Dictionary, base: Dictionary = {}) -> bool:
 		# An arm-only command must not leave an earlier chassis command running.
 		for wheel_id in wheel_lateral_offsets:
 			targets["wheel_" + str(wheel_id)] = 0.0
+		for axle_id in ["front", "rear"]:
+			targets["steer_" + axle_id] = angle(joints["steer_" + axle_id])
 	else:
 		var forward: float = float(base.get("forward", 0.0))
 		var yaw: float = float(base.get("yaw", 0.0))
-		# Differential-drive inverse kinematics from the authored wheel
-		# positions: omega_i = (v - yaw_rate * z_i) / wheel_radius.
-		# This avoids guessed track widths and hard-coded left/right labels.
-		for wheel_id in wheel_lateral_offsets:
+		# Four-wheel steering follows the two physical axle pivots authored in
+		# rox.tscn. Front/rear steering angles follow the requested body twist.
+		for axle_id in ["front", "rear"]:
+			var pivot_x: float = float(steering_pivot_x[axle_id])
+			targets["steer_" + axle_id] = clamp(atan2(-yaw * pivot_x, forward), -0.72, 0.72)
+		for wheel_id in wheel_positions:
 			var wheel_key := "wheel_" + str(wheel_id)
-			targets[wheel_key] = (forward - yaw * float(wheel_lateral_offsets[wheel_id])) / WHEEL_RADIUS
+			var wheel_pos: Vector3 = wheel_positions[wheel_id]
+			var axle_id: String = "front" if str(wheel_id) in ["FL", "FR"] else "rear"
+			var steer: float = targets["steer_" + axle_id]
+			var rolling_direction: Vector3 = Basis(Vector3.UP, steer) * Vector3.LEFT
+			var contact_velocity := Vector3(-forward + yaw * wheel_pos.z, 0.0, -yaw * wheel_pos.x)
+			targets[wheel_key] = contact_velocity.dot(rolling_direction) / WHEEL_RADIUS
 	last_command_ms = Time.get_ticks_msec()
 	stopped = false
 	return true
