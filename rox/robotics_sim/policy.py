@@ -83,12 +83,13 @@ def run_policy(coordinator, checkpoint, task, max_steps=150):
 
     model = PPO.load(checkpoint, device="cpu")
     config_path = Path(checkpoint).parent / "run_config.json"
-    if config_path.exists():
-        config = json.loads(config_path.read_text(encoding="utf-8"))
-        if config["task"] != task:
-            raise ValueError("Checkpoint task does not match the requested policy task.")
-        if bool(config.get("focused", False)):
-            raise ValueError("Task-masked diagnostic checkpoints cannot be deployed as general ROX policies.")
+    if not config_path.is_file():
+        raise ValueError("Policy deployment requires run_config.json to verify its training contract.")
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    if config.get("task") != task:
+        raise ValueError("Checkpoint task does not match the requested policy task.")
+    if bool(config.get("focused", False)):
+        raise ValueError("Task-masked diagnostic checkpoints cannot be deployed as general ROX policies.")
 
     limits = joint_limits()
     try:
