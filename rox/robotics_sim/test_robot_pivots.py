@@ -25,6 +25,11 @@ def test_robot_physics_uses_authored_pivot_frames_and_axes():
     assert "wrist_pose.basis.z.normalized()" in robot
     assert "wheel_pose.basis.y.normalized()" in robot
     assert "(finger2_pos - finger1_pos).normalized()" in robot
+    # The three authored gripper branches use different finger-pivot names/parents.
+    assert 'wrist_pivot_path + "/Gripper/FingerPivot1"' in robot
+    assert 'wrist_pivot_path + "/FingerPivot1"' in robot
+    assert 'wrist_pivot_path + "/Gripper/Finger1Pivot"' in robot
+    assert 'wrist_pivot_path + "/Gripper/Camera/camera_shape"' in robot
     assert "mesh_x_end(upper_mesh_path" not in robot
     assert "mesh_x_end(fore_mesh_path" not in robot
     assert "elbow: Vector3 = elbow_pose.origin" in robot
