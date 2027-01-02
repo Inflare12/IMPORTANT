@@ -122,7 +122,7 @@ def test_arm_only_command_clears_previous_wheel_targets(sim):
 
 
 @pytest.mark.parametrize("yaw,expected_sign", [(0.2, 1), (-0.2, -1)])
-def test_differential_steering_turns_in_requested_direction(sim, yaw, expected_sign):
+def test_authored_front_rear_steering_pivots_turn_in_requested_direction(sim, yaw, expected_sign):
     start = sim.request("state")
     start_basis_x = start["basis"][0]
     start_yaw = __import__("math").atan2(-start_basis_x[2], start_basis_x[0])
@@ -131,10 +131,10 @@ def test_differential_steering_turns_in_requested_direction(sim, yaw, expected_s
         result = sim.request("command", base={"yaw": yaw})
         assert result["accepted"]
         state = sim.request("state")
-        wheel_targets = state["wheel_targets"]
-        left = (wheel_targets["FL"] + wheel_targets["BL"]) * 0.5
-        right = (wheel_targets["FR"] + wheel_targets["BR"]) * 0.5
-        assert (right - left) * expected_sign > 0.1
+        steering = state["targets"]
+        assert steering["steer_front"] * expected_sign > 0.05
+        assert steering["steer_rear"] * expected_sign < -0.05
+        assert all(abs(value) > 0.1 for value in state["wheel_targets"].values())
         time.sleep(0.12)
 
     end = sim.request("state")
@@ -149,14 +149,17 @@ def test_differential_steering_turns_in_requested_direction(sim, yaw, expected_s
     )
 
 
-def test_differential_drive_uses_measured_wheel_offsets(sim):
+def test_four_wheel_steering_uses_authored_pivot_geometry(sim):
     result = sim.request("command", base={"forward": 0.2, "yaw": 0.2})
     assert result["accepted"]
-    targets = sim.request("state")["wheel_targets"]
+    state = sim.request("state")
+    steering = state["targets"]
+    targets = state["wheel_targets"]
+    assert steering["steer_front"] > 0.05
+    assert steering["steer_rear"] < -0.05
     assert targets["FL"] < targets["FR"]
     assert targets["BL"] < targets["BR"]
-    assert targets["FL"] == pytest.approx((0.2 - 0.2 * 0.5610501) / 0.1, abs=0.02)
-    assert targets["FR"] == pytest.approx((0.2 + 0.2 * 0.5628996) / 0.1, abs=0.02)
+    assert all(value > 0.0 for value in targets.values())
 
 
 def test_estop_latches(sim):
