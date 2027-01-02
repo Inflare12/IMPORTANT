@@ -395,3 +395,60 @@ shape = SubResource("BoxShape3D_ty35h")
 
 [node name="Camera3D" type="Camera3D" parent="Robot/Chasis/Torso/Head/CameraArm/UpperArm/LowerArm/Camera" unique_id=158080912]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -1.1332226, 0.16176987, -0.2981935)
+
+; Editable reference markers for manually aligning the runtime physics-joint anchors.
+[node name="JointAnchors" type="Node3D" parent="."]
+
+[node name="WheelAndTorso" type="Node3D" parent="JointAnchors"]
+
+[node name="Wheel_FL" type="Marker3D" parent="JointAnchors/WheelAndTorso"]
+
+[node name="Wheel_FR" type="Marker3D" parent="JointAnchors/WheelAndTorso"]
+
+[node name="Wheel_BL" type="Marker3D" parent="JointAnchors/WheelAndTorso"]
+
+[node name="Wheel_BR" type="Marker3D" parent="JointAnchors/WheelAndTorso"]
+
+[node name="Torso_Yaw" type="Marker3D" parent="JointAnchors/WheelAndTorso"]
+
+[node name="RightArm" type="Node3D" parent="JointAnchors"]
+
+[node name="Right_Yaw" type="Marker3D" parent="JointAnchors/RightArm"]
+
+[node name="Right_Shoulder" type="Marker3D" parent="JointAnchors/RightArm"]
+
+[node name="Right_Elbow" type="Marker3D" parent="JointAnchors/RightArm"]
+
+[node name="Right_Wrist" type="Marker3D" parent="JointAnchors/RightArm"]
+
+[node name="Right_Gripper_Finger1_Slide" type="Marker3D" parent="JointAnchors/RightArm"]
+
+[node name="Right_Gripper_Finger2_Slide" type="Marker3D" parent="JointAnchors/RightArm"]
+
+[node name="LeftArm" type="Node3D" parent="JointAnchors"]
+
+[node name="Left_Yaw" type="Marker3D" parent="JointAnchors/LeftArm"]
+
+[node name="Left_Shoulder" type="Marker3D" parent="JointAnchors/LeftArm"]
+
+[node name="Left_Elbow" type="Marker3D" parent="JointAnchors/LeftArm"]
+
+[node name="Left_Wrist" type="Marker3D" parent="JointAnchors/LeftArm"]
+
+[node name="Left_Gripper_Finger1_Slide" type="Marker3D" parent="JointAnchors/LeftArm"]
+
+[node name="Left_Gripper_Finger2_Slide" type="Marker3D" parent="JointAnchors/LeftArm"]
+
+[node name="LowerArm" type="Node3D" parent="JointAnchors"]
+
+[node name="Lower_Yaw" type="Marker3D" parent="JointAnchors/LowerArm"]
+
+[node name="Lower_Shoulder" type="Marker3D" parent="JointAnchors/LowerArm"]
+
+[node name="Lower_Elbow" type="Marker3D" parent="JointAnchors/LowerArm"]
+
+[node name="Lower_Wrist" type="Marker3D" parent="JointAnchors/LowerArm"]
+
+[node name="Lower_Gripper_Finger1_Slide" type="Marker3D" parent="JointAnchors/LowerArm"]
+
+[node name="Lower_Gripper_Finger2_Slide" type="Marker3D" parent="JointAnchors/LowerArm"]
