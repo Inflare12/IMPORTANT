@@ -99,3 +99,5 @@ def test_analytic_ik_fails_closed_for_unexpected_pivot_axes_and_solves_offset():
     assert "arm_lengths[arm].wrist_axis.dot(Vector3.BACK) < 0.98" in robot
     assert "var fixed_offset: Vector3 = arm_lengths[arm].base_to_shoulder + arm_lengths[arm].tip_offset" in robot
     assert "var derivative: float = (next_rotated.z - rotated.z) / epsilon" in robot
+    assert "upper_rest_angle" in robot
+    assert "fore_rest_angle" in robot
