@@ -28,6 +28,7 @@ def audit_training_sources(root: Path) -> ReadinessReport:
     world = (robotics / "world.gd").read_text(encoding="utf-8")
     train = (robotics / "train.py").read_text(encoding="utf-8")
     policy = (robotics / "policy.py").read_text(encoding="utf-8")
+    robot = (robotics / "robot.gd").read_text(encoding="utf-8")
     observation = _function_source(agent, "get_obs")
     observation_space = _function_source(agent, "get_obs_space")
     action = _function_source(agent, "set_action")
@@ -49,6 +50,13 @@ def audit_training_sources(root: Path) -> ReadinessReport:
         blockers.append("Deployment policy does not consume the same three camera tensors.")
     if "build_policy_observation(state)" not in policy:
         blockers.append("Deployment policy does not use the shared 22-value proprioception contract.")
+    if ("target_values[key] = targets[key]" not in robot
+            or "incremental_target(targets[key], action[index]" not in policy):
+        blockers.append("Deployment actions do not match the incremental PPO training action contract.")
+    if 'for arm in ("right", "left", "lower")' not in policy:
+        blockers.append("Deployment proprioception order does not match the constructed ROX joint order.")
+    if "Task-masked diagnostic checkpoints cannot be deployed" not in policy:
+        blockers.append("Deployment does not reject task-masked diagnostic checkpoints.")
     if ("if focused" in action or "base_active" in action
             or 'task in ["navigate", "mobile", "align"]' in action):
         blockers.append("Policy action outputs are still masked by task-specific movement rules.")
