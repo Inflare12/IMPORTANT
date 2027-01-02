@@ -21,10 +21,10 @@ from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
 from stable_baselines3.common.vec_env import VecMonitor
 
 try:
-    from .evaluation import held_out_seeds
+    from .evaluation import held_out_seeds, validate_resume_config
     from .training_readiness import audit_training_sources
 except ImportError:  # Support direct execution: python rox/robotics_sim/train.py
-    from evaluation import held_out_seeds
+    from evaluation import held_out_seeds, validate_resume_config
     from training_readiness import audit_training_sources
 
 
@@ -285,12 +285,10 @@ def main():
         if not config_path.exists():
             parser.error("Resuming requires the checkpoint's run_config.json.")
         source = json.loads(config_path.read_text(encoding="utf-8"))
-        if source.get("task") != args.task:
-            parser.error("Resume requires the exact same task; task rewards are not interchangeable.")
-        if bool(source.get("focused", False)) != args.focused:
-            parser.error("Resume with the same control mode as the source checkpoint.")
-        if bool(source.get("shaped", False)) != args.shaped:
-            parser.error("Resume with the same reward-shaping mode as the source checkpoint.")
+        try:
+            validate_resume_config(source, args.task, args.focused, args.shaped)
+        except ValueError as exc:
+            parser.error(str(exc))
     if args.evaluate:
         config_path = args.evaluate.parent / "run_config.json"
         if not config_path.exists():
