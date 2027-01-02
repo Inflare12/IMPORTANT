@@ -489,9 +489,13 @@ func command(values: Dictionary, base: Dictionary = {}) -> bool:
 			return false
 	for key in values:
 		targets[key] = float(values[key])
-	if not base.is_empty():
-		var forward: float = base.get("forward", 0.0)
-		var yaw: float = base.get("yaw", 0.0)
+	if base.is_empty():
+		# An arm-only command must not leave an earlier chassis command running.
+		for wheel_id in wheel_lateral_offsets:
+			targets["wheel_" + str(wheel_id)] = 0.0
+	else:
+		var forward: float = float(base.get("forward", 0.0))
+		var yaw: float = float(base.get("yaw", 0.0))
 		# Differential-drive inverse kinematics from the authored wheel
 		# positions: omega_i = (v - yaw_rate * z_i) / wheel_radius.
 		# This avoids guessed track widths and hard-coded left/right labels.
