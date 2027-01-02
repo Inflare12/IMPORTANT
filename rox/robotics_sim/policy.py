@@ -31,8 +31,10 @@ def chassis_local_target(world_position, chassis_position, chassis_basis):
 
 
 OBSERVATION_JOINT_ORDER = ["torso"] + [
+    # agent.gd appends proprioception by robot.joints insertion order;
+    # robot.gd constructs the right arm before the left arm.
     f"{arm}_{joint}"
-    for arm in ("left", "right", "lower")
+    for arm in ("right", "left", "lower")
     for joint in ("yaw", "shoulder", "elbow", "wrist", "grip1", "grip2")
 ]
 
