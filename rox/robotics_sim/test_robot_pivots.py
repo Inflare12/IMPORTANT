@@ -20,6 +20,7 @@ def test_robot_physics_uses_authored_pivot_frames_and_axes():
     ):
         assert arm_root in robot
 
+    assert "yaw_pose.basis.y.normalized()" in robot
     assert "shoulder_pose.basis.z.normalized()" in robot
     assert "elbow_pose.basis.z.normalized()" in robot
     assert "wrist_pose.basis.z.normalized()" in robot
@@ -29,6 +30,7 @@ def test_robot_physics_uses_authored_pivot_frames_and_axes():
     assert 'wrist_pivot_path + "/Gripper/FingerPivot1"' in robot
     assert 'wrist_pivot_path + "/FingerPivot1"' in robot
     assert 'wrist_pivot_path + "/Gripper/Finger1Pivot"' in robot
+    assert 'wrist_pivot_path + "/Gripper/Finger2Pivot"' in robot
     assert 'wrist_pivot_path + "/Gripper/Camera/camera_shape"' in robot
     assert "mesh_x_end(upper_mesh_path" not in robot
     assert "mesh_x_end(fore_mesh_path" not in robot
