@@ -40,7 +40,6 @@ def test_upper_grasp_and_lift(arm, z):
                     return
                 time.sleep(.06)
             pytest.fail(f"{arm} motion blocked: {state['blocked']}, target={joints}, actual={state['joints']}")
-        sign = 1 if arm == "left" else -1
         opened = {arm+"_grip1": -.8, arm+"_grip2": -.8}
         target = np.array([-1.08, 1.548, z])
         for dx, dy in ((.15,.12),(.15,0),(.10,0),(.05,0),(0,0)):
