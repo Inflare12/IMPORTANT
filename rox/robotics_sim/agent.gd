@@ -16,6 +16,7 @@ var heuristic := "model"
 var focused := false
 var shaped := false
 var previous_height := 0.0
+var previous_effector_distance := 0.0
 
 func set_heuristic(value: String):
 	heuristic = value
@@ -82,6 +83,7 @@ func reset_episode():
 	last_success = false
 	previous = distance()
 	previous_height = block.global_position.y
+	previous_effector_distance = robot.effectors["lower"].global_position.distance_to(block.global_position)
 
 func distance() -> float:
 	var world = get_parent()
@@ -111,6 +113,10 @@ func _physics_process(_dt):
 	previous = d
 	var world = get_parent()
 	var feedback: Dictionary = world.robot.state()
+	var effector_distance: float = world.robot.effectors["lower"].global_position.distance_to(world.target.global_position)
+	if task == "mobile":
+		reward += (previous_effector_distance-effector_distance)*4.0
+	previous_effector_distance = effector_distance
 	var touching: bool = "RedBlock" in feedback.contacts["lower"]
 	var fingers: Array = feedback.finger_contacts["lower"]
 	var pinched: bool = "RedBlock" in fingers[0] and "RedBlock" in fingers[1]
@@ -118,7 +124,7 @@ func _physics_process(_dt):
 		var height: float = world.target.global_position.y
 		reward += clampf(height-previous_height,-0.025,0.025)*15.0
 		if pinched:
-			reward += 0.02
+			reward += 0.1
 		previous_height = height
 	if task == "place" and not lifted_once and touching and world.target.global_position.y > 0.25:
 		lifted_once = true
@@ -136,7 +142,7 @@ func _physics_process(_dt):
 		"navigate":
 			success = d < 0.8
 		"mobile":
-			success = touching and world.target.global_position.y > 0.25
+			success = pinched and world.target.global_position.y > 0.25
 		"place":
 			success = lifted_once and not touching and world.target.global_position.distance_to(world.to_global(GOAL)) < 0.18
 		"coordinate":
@@ -146,8 +152,6 @@ func _physics_process(_dt):
 			success = d < 0.08
 	if touching and task in ["grasp","lift","mobile"]:
 		reward += 0.01
-	if task == "mobile" and d < 1.4:
-		reward -= world.robot.effectors["lower"].global_position.distance_to(world.target.global_position) * 0.01
 	if success or ticks >= 600 or world.robot.chassis.global_position.y < -0.5:
 		last_success = success
 		reward += 5.0 if success else -1.0
